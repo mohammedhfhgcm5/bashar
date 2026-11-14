@@ -115,7 +115,7 @@ export function LoginPage() {
             دخول
           </AnimatedButton>
           <p className="text-center text-sm">
-            <AnimatedLink to="/register">تسجيل مواطن أو مقيم</AnimatedLink>
+            <AnimatedLink to="/register">إنشاء حساب مواطن</AnimatedLink>
           </p>
         </AnimatedCard>
       </div>

@@ -21,7 +21,7 @@ export function RegisterPage() {
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 py-12">
       <h1 className="text-4xl font-semibold">حساب جديد</h1>
-      <p className="mt-2 text-sm leading-6 text-muted">التسجيل متاح للمواطن والمقيم. حسابات المشرف والمنظمة يصدرها المشرف.</p>
+      <p className="mt-2 text-sm leading-6 text-muted">التسجيل متاح للمواطن. حسابات المشرف والمنظمة يصدرها المشرف.</p>
       <form
         className="surface mt-8 space-y-4 p-6"
         onSubmit={form.handleSubmit(async (values) => {
@@ -48,12 +48,9 @@ export function RegisterPage() {
         </Field>
         <fieldset>
           <legend className="mb-2 text-sm font-medium tracking-tight text-ink/80">الدور</legend>
-          <div className="segmented">
-            <button type="button" aria-pressed={form.watch('role') === Role.CITIZEN} onClick={() => form.setValue('role', Role.CITIZEN)}>
+          <div className="segmented" style={{ gridTemplateColumns: '1fr' }}>
+            <button type="button" aria-pressed="true">
               مواطن
-            </button>
-            <button type="button" aria-pressed={form.watch('role') === Role.RESIDENT} onClick={() => form.setValue('role', Role.RESIDENT)}>
-              مقيم
             </button>
           </div>
           <input type="hidden" {...form.register('role')} />

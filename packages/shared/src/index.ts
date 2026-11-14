@@ -130,7 +130,7 @@ export const registerSchema = z.object({
   email: z.string().trim().email('البريد غير صالح').max(180),
   phone: z.string().trim().min(8, 'رقم الهاتف قصير').max(20),
   password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(72),
-  role: z.enum([Role.CITIZEN, Role.RESIDENT]),
+  role: z.enum([Role.CITIZEN]),
 })
 
 export const loginSchema = z.object({

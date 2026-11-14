@@ -1,0 +1,1077 @@
+{
+  "info": {
+    "name": "Damage Log API",
+    "description": "اختبار الباك كامل على https://damage-log.onrender.com\n\nالاستيراد: Postman → Import → هذا الملف.\n\nقبل التشغيل عدّل متغيرات المجموعة إذا الحسابات على Render مختلفة:\n- supervisorEmail / supervisorPassword (الافتراضي من البذور: supervisor@damage.local / Demo1234!)\n- citizenEmail / citizenPassword (citizen@damage.local / Demo1234!)\n- orgEmail / orgPassword (org@damage.local / Demo1234!)\n\nالتوكن: كل login يحفظ Bearer في متغير، والطلبات المحمية تستخدمه. refresh و logout يعتمدون على كوكي refresh_token (مسار /api/auth). فعّل Cookies في Postman.\n\nترتيب Collection Runner:\n1. Health\n2. Auth (ما عدا Logout)\n3. Users\n4. Organizations\n5. Reports بالترتيب المكتوب\n6. Aid\n7. Stats\n8. Logout\n\nالصور: قبل Preview وطلبي رفع الصور اختر ملف JPG أو PNG أو WEBP (حد 8MB، حد 10 صور). الطلب الثاني بعد الحذف لازم ملف أيضاً حتى ينجح Submit.\nإنشاء البلاغ intent=DRAFT حتى ينجح التعديل ورفع الصور. Submit يحتاج صورة. Review (مشرف) بيعتمد البلاغ، وبعدها Aid (منظمة) يربطه فيه.\n\nالأدوار: CITIZEN يسجّل نفسه. SUPERVISOR يدير المستخدمين والمنظمات ويراجع البلاغات. ORGANIZATION تشوف المعتمد وتوزّع المساعدة.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://damage-log.onrender.com" },
+    { "key": "supervisorEmail", "value": "supervisor@damage.local" },
+    { "key": "supervisorPassword", "value": "Demo1234!" },
+    { "key": "citizenEmail", "value": "citizen@damage.local" },
+    { "key": "citizenPassword", "value": "Demo1234!" },
+    { "key": "orgEmail", "value": "org@damage.local" },
+    { "key": "orgPassword", "value": "Demo1234!" },
+    { "key": "accessToken", "value": "" },
+    { "key": "supervisorToken", "value": "" },
+    { "key": "citizenToken", "value": "" },
+    { "key": "orgToken", "value": "" },
+    { "key": "registerToken", "value": "" },
+    { "key": "registeredUserId", "value": "" },
+    { "key": "supervisorUserId", "value": "" },
+    { "key": "createdUserId", "value": "" },
+    { "key": "organizationId", "value": "" },
+    { "key": "createdOrganizationId", "value": "" },
+    { "key": "reportId", "value": "" },
+    { "key": "imageId", "value": "" },
+    { "key": "aidId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{accessToken}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "01 Health",
+      "item": [
+        {
+          "name": "GET /api/health",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/health",
+            "description": "عام. يفحص قاعدة البيانات ويرجع status و database و postgis."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 ok', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql('ok');",
+                  "  pm.expect(body.database).to.eql('up');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Auth",
+      "item": [
+        {
+          "name": "POST /api/auth/register",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"مواطن اختبار\",\n  \"email\": \"citizen.{{$timestamp}}@example.com\",\n  \"phone\": \"0944{{$timestamp}}\",\n  \"password\": \"Test1234!\",\n  \"role\": \"CITIZEN\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "عام. التسجيل مسموح فقط بدور CITIZEN. الاسم 3–120، الهاتف 8–20، كلمة المرور 8–72. البريد لازم يكون فريداً. يحفظ refresh_token بكوكي ويحفظ registerToken."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 register', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.accessToken).to.be.a('string');",
+                  "  pm.expect(body.user.role).to.eql('CITIZEN');",
+                  "});",
+                  "if (body.accessToken) pm.collectionVariables.set('registerToken', body.accessToken);",
+                  "if (body.user && body.user.id) pm.collectionVariables.set('registeredUserId', body.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/auth/login (supervisor)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{supervisorEmail}}\",\n  \"password\": \"{{supervisorPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "عام. دخول المشرف. يحفظ supervisorToken. إذا فشل 401 غيّر supervisorPassword من متغيرات المجموعة."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 supervisor login', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.user.role).to.eql('SUPERVISOR');",
+                  "});",
+                  "if (body.accessToken) {",
+                  "  pm.collectionVariables.set('supervisorToken', body.accessToken);",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "}",
+                  "if (body.user && body.user.id) pm.collectionVariables.set('supervisorUserId', body.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/auth/login (citizen)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{citizenEmail}}\",\n  \"password\": \"{{citizenPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "عام. دخول المواطن صاحب البلاغات. يحفظ citizenToken."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 citizen login', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.user.role).to.eql('CITIZEN');",
+                  "});",
+                  "if (body.accessToken) {",
+                  "  pm.collectionVariables.set('citizenToken', body.accessToken);",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/auth/login (organization)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{orgEmail}}\",\n  \"password\": \"{{orgPassword}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "عام. دخول منسق المنظمة. يحفظ orgToken و organizationId. آخر login هو يلي بيملك كوكي refresh_token."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 organization login', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.user.role).to.eql('ORGANIZATION');",
+                  "});",
+                  "if (body.accessToken) {",
+                  "  pm.collectionVariables.set('orgToken', body.accessToken);",
+                  "  pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "}",
+                  "if (body.user && body.user.organizationId) pm.collectionVariables.set('organizationId', body.user.organizationId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/auth/me",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/me",
+            "description": "أي مستخدم مسجّل. هون يستخدم توكن المشرف. يرجع البروفايل بدون كلمة المرور."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 me', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.email).to.be.a('string');",
+                  "  pm.expect(body.role).to.eql('SUPERVISOR');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/auth/refresh",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/refresh",
+            "description": "عام، لكن يحتاج كوكي refresh_token من آخر login ناجح في نفس الجلسة. يدير الجلسة ويرجع accessToken جديد. ما تبعت Bearer."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 refresh', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.accessToken).to.be.a('string');",
+                  "});",
+                  "if (body.user && body.user.role === 'SUPERVISOR' && body.accessToken) pm.collectionVariables.set('supervisorToken', body.accessToken);",
+                  "if (body.user && body.user.role === 'CITIZEN' && body.accessToken) pm.collectionVariables.set('citizenToken', body.accessToken);",
+                  "if (body.user && body.user.role === 'ORGANIZATION' && body.accessToken) pm.collectionVariables.set('orgToken', body.accessToken);",
+                  "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Users",
+      "item": [
+        {
+          "name": "GET /api/users",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/users",
+            "description": "SUPERVISOR فقط. قائمة المستخدمين."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 users', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/users",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"مشرف اختبار\",\n  \"email\": \"supervisor.{{$timestamp}}@example.com\",\n  \"phone\": \"0911{{$timestamp}}\",\n  \"password\": \"Test1234!\",\n  \"role\": \"SUPERVISOR\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/users",
+            "description": "SUPERVISOR فقط. role: SUPERVISOR أو ORGANIZATION. إذا ORGANIZATION لازم organizationId (uuid) لمنظمة موجودة.\n\nمثال منظمة:\n{\n  \"fullName\": \"منسق اختبار\",\n  \"email\": \"orguser.{{$timestamp}}@example.com\",\n  \"phone\": \"0955{{$timestamp}}\",\n  \"password\": \"Test1234!\",\n  \"role\": \"ORGANIZATION\",\n  \"organizationId\": \"{{organizationId}}\"\n}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 create user', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.id).to.be.a('string');",
+                  "  pm.expect(body.role).to.eql('SUPERVISOR');",
+                  "});",
+                  "if (body.id) pm.collectionVariables.set('createdUserId', body.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/users/:id",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"مشرف اختبار معدّل\",\n  \"phone\": \"0911222333\",\n  \"isActive\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/users/{{createdUserId}}",
+            "description": "SUPERVISOR فقط. حقول اختيارية: fullName, phone, isActive, organizationId (uuid أو null). لازم حقل واحد على الأقل. شغّل POST /api/users قبله."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 update user', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().fullName).to.eql('مشرف اختبار معدّل');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Organizations",
+      "item": [
+        {
+          "name": "GET /api/organizations",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/organizations",
+            "description": "SUPERVISOR أو ORGANIZATION. المشرف يشوف الكل، المنظمة تشوف منظمتها."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 organizations', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body).to.be.an('array');",
+                  "});",
+                  "if (Array.isArray(body) && body[0] && body[0].id) pm.collectionVariables.set('organizationId', body[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/organizations",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"منظمة اختبار {{$timestamp}}\",\n  \"description\": \"جهة اختبار لتوزيع المساعدات\",\n  \"contactEmail\": \"org.{{$timestamp}}@example.com\",\n  \"contactPhone\": \"0933111222\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/organizations",
+            "description": "SUPERVISOR فقط. name 2–160، contactEmail صالح، contactPhone 8–20، description حتى 2000."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 create organization', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.id).to.be.a('string');",
+                  "});",
+                  "if (body.id) pm.collectionVariables.set('createdOrganizationId', body.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/organizations/:id",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"تم تحديث الوصف من مجموعة الاختبار\",\n  \"isActive\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/organizations/{{createdOrganizationId}}",
+            "description": "SUPERVISOR فقط. أي حقل من name, description, contactEmail, contactPhone, isActive. يعدّل المنظمة التي أُنشئت بالطلب السابق وليس المنظمة التجريبية."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 update organization', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().isActive).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Reports",
+      "item": [
+        {
+          "name": "GET /api/reports/map",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports/map?west=36.20&south=33.45&east=36.35&north=33.58",
+            "description": "أي مستخدم مسجّل. إطار الخريطة مطلوب: west < east و south < north، والحدود ضمن lat/lng.\nاختياري: status, damageLevel, propertyType.\nالمواطن يشوف بلاغاته، المنظمة المعتمدة فقط، المشرف الكل.\nالنتيجة GeoJSON."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 map', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().type).to.eql('FeatureCollection');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/reports",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports?page=1&pageSize=20",
+            "description": "أي مستخدم مسجّل. Query: page (افتراضي 1)، pageSize (1–100، افتراضي 20).\nاختياري: status (DRAFT|SUBMITTED|UNDER_REVIEW|APPROVED|REJECTED)، damageLevel (LOW|MEDIUM|HIGH|CRITICAL)، propertyType (HOUSE|APARTMENT|BUILDING|COMMERCIAL|OTHER)، from و to بصيغة YYYY-MM-DD، q (بحث برمز البلاغ، حتى 40 حرف).\nالمنظمة تجبر status=APPROVED."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 list reports', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body.items).to.be.an('array');",
+                  "  pm.expect(body.total).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "address", "value": "المزة، دمشق — اختبار", "type": "text" },
+                { "key": "lat", "value": "33.5035", "type": "text" },
+                { "key": "lng", "value": "36.2582", "type": "text" },
+                { "key": "propertyType", "value": "APARTMENT", "type": "text" },
+                { "key": "description", "value": "تشققات ظاهرة على الواجهة وتحتاج معاينة ميدانية.", "type": "text" },
+                { "key": "damageLevel", "value": "HIGH", "type": "text" },
+                { "key": "intent", "value": "DRAFT", "type": "text" },
+                { "key": "images", "type": "file", "src": [], "description": "اختياري مع DRAFT. إجباري إذا intent=SUBMITTED. JPG/PNG/WEBP حتى 8MB." }
+              ]
+            },
+            "url": "{{baseUrl}}/api/reports",
+            "description": "CITIZEN أو SUPERVISOR. multipart/form-data والحقل images يتكرر للصور.\nintent: DRAFT أو SUBMITTED. SUBMITTED بدون صورة يرجع 400.\nالمنظمة 403. يحفظ reportId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 create report', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.id).to.be.a('string');",
+                  "  pm.expect(body.status).to.eql('DRAFT');",
+                  "});",
+                  "if (body.id) pm.collectionVariables.set('reportId', body.id);",
+                  "if (body.images && body.images[0]) pm.collectionVariables.set('imageId', body.images[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/reports/:id",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"المزة، دمشق — اختبار معدّل\",\n  \"lat\": 33.504,\n  \"lng\": 36.259,\n  \"propertyType\": \"APARTMENT\",\n  \"description\": \"تحديث وصف الضرر من ملف الاختبار، الشقوق أوضح على الواجهة.\",\n  \"damageLevel\": \"MEDIUM\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/reports/{{reportId}}",
+            "description": "صاحب البلاغ يعدّل فقط إذا الحالة DRAFT أو REJECTED. المشرف يقدر يعدّل SUBMITTED أو UNDER_REVIEW (يتحوّل لقيد المراجعة). الحقول كلها اختيارية بشرط إرسال واحد على الأقل."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 update report', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().damageLevel).to.eql('MEDIUM');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/:id/images",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "images", "type": "file", "src": [], "description": "JPG أو PNG أو WEBP. اختر الملف قبل الإرسال. كرّر المفتاح لصورة ثانية." }
+              ]
+            },
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/images",
+            "description": "صاحب البلاغ، والحالة DRAFT أو REJECTED. بدون ملف يرجع 400. الحد 10 صور للبلاغ و 8MB للصورة."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 add images', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.images).to.be.an('array').that.is.not.empty;",
+                  "});",
+                  "if (body.images && body.images[0]) pm.collectionVariables.set('imageId', body.images[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/reports/:id",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports/{{reportId}}",
+            "description": "المشرف أي بلاغ. المواطن بلاغه فقط. المنظمة البلاغات APPROVED فقط. إذا المشرف فتح بلاغ SUBMITTED تتحول حالته إلى UNDER_REVIEW."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 get report', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body.id).to.eql(pm.collectionVariables.get('reportId'));",
+                  "});",
+                  "if (body.images && body.images[0]) pm.collectionVariables.set('imageId', body.images[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/reports/:id/images/:imageId",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "image/*,application/json" }],
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/images/{{imageId}}",
+            "description": "نفس صلاحية قراءة البلاغ. إذا الصورة على Cloudinary الرد تحويل 302، وإلا تُبث الصورة مباشرة. Postman يتبع التحويل."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or redirect', function () {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 302]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/preview",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "images", "type": "file", "src": [], "description": "صورة واحدة على الأقل. JPG/PNG/WEBP." }
+              ]
+            },
+            "url": "{{baseUrl}}/api/reports/preview",
+            "description": "CITIZEN أو SUPERVISOR. ما بينشئ بلاغ. يرجع suggestedLevel و confidence و coverageRatio و summary و totals. المنظمة 403. بدون صورة 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 preview', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property('suggestedLevel');",
+                  "  pm.expect(body).to.have.property('confidence');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/:id/assess",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/assess",
+            "description": "يعيد تقييم صور البلاغ بالنموذج. لازم يكون للمستخدم صلاحية قراءة البلاغ. بدون صور التقييم يفشل من خدمة الرؤية."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 assess', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().id).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /api/reports/:id/images/:imageId",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/images/{{imageId}}",
+            "description": "صاحب البلاغ، والحالة DRAFT أو REJECTED فقط. هذا الطلب يحذف الصورة التجريبية والبلاغ لسا مسودة. الطلب يلي بعده يرفع صورة جديدة حتى ينجح الإرسال."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 delete image while draft', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().ok).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/:id/images (before submit)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "images", "type": "file", "src": [], "description": "ارفع صورة من جديد بعد الحذف حتى ينجح Submit." }
+              ]
+            },
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/images",
+            "description": "نفس POST /api/reports/:id/images. موجود مرة ثانية لأن الحذف يزيل صورة المسودة، والإرسال يرفض بلاغاً بلا صور."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 add image again', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.images.length).to.be.above(0);",
+                  "});",
+                  "if (body.images && body.images[0]) pm.collectionVariables.set('imageId', body.images[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/:id/submit",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/submit",
+            "description": "صاحب البلاغ (مواطن أو مشرف). الحالة لازم DRAFT أو REJECTED، ولازم تبقى صورة واحدة على الأقل. بعد الحذف أعد POST images إذا ما ضل صور."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 submit', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().status).to.eql('SUBMITTED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/reports/:id/review",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"APPROVE\",\n  \"damageLevel\": \"HIGH\",\n  \"note\": \"اعتماد من مجموعة الاختبار\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/reports/{{reportId}}/review",
+            "description": "SUPERVISOR فقط، والبلاغ SUBMITTED أو UNDER_REVIEW.\n\nAPPROVE: damageLevel و description اختياريان.\n\nREJECT (الملاحظة 3 أحرف على الأقل):\n{\n  \"action\": \"REJECT\",\n  \"note\": \"الصور لا تبيّن الضرر\"\n}\n\nEDIT (لازم damageLevel أو description):\n{\n  \"action\": \"EDIT\",\n  \"damageLevel\": \"MEDIUM\",\n  \"description\": \"تعديل وصف المشرف أثناء المراجعة الميدانية.\",\n  \"note\": \"خفّضنا المستوى\"\n}\n\nالاعتماد هنا يخلّي البلاغ جاهز لطلب المساعدة."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 review approve', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().status).to.eql('APPROVED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Aid",
+      "item": [
+        {
+          "name": "GET /api/aid",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/aid",
+            "description": "SUPERVISOR يشوف كل التوزيعات. ORGANIZATION تشوف توزيعات منظمتها فقط."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('200 aid list', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(body).to.be.an('array');",
+                  "});",
+                  "if (Array.isArray(body) && body[0] && body[0].id && !pm.collectionVariables.get('aidId')) {",
+                  "  pm.collectionVariables.set('aidId', body[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/aid",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reportId\": \"{{reportId}}\",\n  \"aidType\": \"FOOD\",\n  \"notes\": \"مساعدة غذائية من مجموعة الاختبار\",\n  \"scheduledAt\": \"2026-12-01\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/aid",
+            "description": "ORGANIZATION فقط، والبلاغ لازم يكون APPROVED. شغّل Review APPROVE قبله.\naidType: FOOD | SHELTER | MEDICAL | CASH | RECONSTRUCTION | OTHER.\nscheduledAt اختياري: YYYY-MM-DD أو تاريخ ISO. notes حتى 2000."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "pm.test('201 create aid', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(body.id).to.be.a('string');",
+                  "  pm.expect(body.aidType).to.eql('FOOD');",
+                  "});",
+                  "if (body.id) pm.collectionVariables.set('aidId', body.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /api/aid/:id",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{orgToken}}", "type": "string" }]
+            },
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"aidType\": \"FOOD\",\n  \"notes\": \"بدأ التوزيع\",\n  \"scheduledAt\": \"2026-12-02\",\n  \"deliveredAt\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/aid/{{aidId}}",
+            "description": "ORGANIZATION صاحبة التوزيع فقط. status: PLANNED | IN_PROGRESS | DELIVERED | CANCELLED. scheduledAt و deliveredAt تاريخ أو null. لازم حقل واحد على الأقل."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 update aid', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('IN_PROGRESS');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Stats",
+      "item": [
+        {
+          "name": "GET /api/stats/overview",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{supervisorToken}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/stats/overview",
+            "description": "SUPERVISOR أو ORGANIZATION. أرقام البلاغات والمساعدات حسب دور المستخدم."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 stats', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('object');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 Logout",
+      "item": [
+        {
+          "name": "POST /api/auth/logout",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/logout",
+            "description": "عام. يمسح كوكي refresh_token ويلغي جلسة التحديث. توكنات الوصول المحفوظة تبقى صالحة حتى انتهاء مدتها. شغّله آخر شي."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 logout', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().ok).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -11,7 +11,7 @@ type AuthContextValue = {
     email: string
     phone: string
     password: string
-    role: 'CITIZEN' | 'RESIDENT'
+    role: 'CITIZEN'
   }) => Promise<void>
   logout: () => Promise<void>
 }
