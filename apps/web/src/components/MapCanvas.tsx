@@ -7,10 +7,10 @@ import { damageLevelLabel, reportStatusLabel, type DamageLevel } from '@damage/s
 import type { MapFeatureCollection } from '../api'
 
 const damageColor: Record<DamageLevel, string> = {
-  LOW: '#2f6f4e',
-  MEDIUM: '#a16207',
-  HIGH: '#c2410c',
-  CRITICAL: '#9f1239',
+  LOW: '#059669',
+  MEDIUM: '#d97706',
+  HIGH: '#ea580c',
+  CRITICAL: '#e11d48',
 }
 
 function damageIcon(color: string) {
@@ -72,7 +72,7 @@ export function MapCanvas({
         />
         {onBounds ? <BoundsWatcher onBounds={onBounds} /> : null}
         {onPick ? <Picker onPick={onPick} /> : null}
-        {pin ? <CircleMarker center={[pin.lat, pin.lng]} radius={10} pathOptions={{ color: '#27306b', fillColor: '#d7b56d', fillOpacity: 0.95 }} /> : null}
+        {pin ? <CircleMarker center={[pin.lat, pin.lng]} radius={10} pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#2f3e9e', fillOpacity: 0.95 }} /> : null}
         {features ? (
           <MarkerClusterGroup chunkedLoading>
             {features.features.map((feature) => {

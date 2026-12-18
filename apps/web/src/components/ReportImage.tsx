@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { type DamageLevel, type VisionDetectionView } from '@damage/shared'
 import { apiBlob } from '../api'
 const levelStroke: Record<DamageLevel, string> = {
-  LOW: '#2f6f4e',
-  MEDIUM: '#a16207',
-  HIGH: '#c2410c',
-  CRITICAL: '#9f1239',
+  LOW: '#059669',
+  MEDIUM: '#d97706',
+  HIGH: '#ea580c',
+  CRITICAL: '#e11d48',
 }
 
 export function ReportImage({
@@ -38,7 +38,7 @@ export function ReportImage({
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [url, file])
-  if (!src) return <div className="h-48 animate-pulse rounded-xl bg-[#efe6d6]" />
+  if (!src) return <div className="h-48 animate-pulse rounded-xl bg-subtle" />
   return (
     <div className="relative overflow-hidden rounded-xl bg-[#1a1a1a]">
       <img src={src} alt={name} className="block h-auto w-full" />

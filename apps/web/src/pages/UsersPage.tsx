@@ -77,7 +77,7 @@ export function UsersPage() {
       </form>
       <div className="overflow-hidden surface">
         <table className="w-full text-sm">
-          <thead className="bg-[#f6f1e8] text-[#5e574e]">
+          <thead className="bg-subtle text-muted">
             <tr>
               <th className="px-4 py-3 text-right font-medium">الاسم</th>
               <th className="px-4 py-3 text-right font-medium">الدور</th>
@@ -90,7 +90,7 @@ export function UsersPage() {
               <tr key={user.id} className="border-t border-line">
                 <td className="px-4 py-3">
                   <div className="font-medium">{user.fullName}</div>
-                  <div className="text-xs text-[#5e574e]">{user.email}{user.organization ? ` · ${user.organization.name}` : ''}</div>
+                  <div className="text-xs text-muted">{user.email}{user.organization ? ` · ${user.organization.name}` : ''}</div>
                 </td>
                 <td className="px-4 py-3">{roleLabel[user.role]}</td>
                 <td className="px-4 py-3">{user.isActive ? 'نشط' : 'معطّل'}</td>

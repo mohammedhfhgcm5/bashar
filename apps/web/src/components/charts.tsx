@@ -57,10 +57,10 @@ export function DonutChart({ slices, caption }: { slices: ChartSlice[]; caption:
               )
             })
           : null}
-        <text x="64" y="60" textAnchor="middle" fill="#1c1915" fontSize="22" fontWeight="600">
+        <text x="64" y="60" textAnchor="middle" fill="#0f172a" fontSize="22" fontWeight="600">
           {total}
         </text>
-        <text x="64" y="78" textAnchor="middle" fill="#5c564e" fontSize="11">
+        <text x="64" y="78" textAnchor="middle" fill="#64748b" fontSize="11">
           المجموع
         </text>
       </svg>
@@ -189,8 +189,8 @@ export function AreaChart({ points, caption }: { points: Point[]; caption: strin
       >
         <defs>
           <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#27306b" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#27306b" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="#2f3e9e" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#2f3e9e" stopOpacity="0.02" />
           </linearGradient>
         </defs>
         {ticks.map((tick) => {
@@ -198,19 +198,19 @@ export function AreaChart({ points, caption }: { points: Point[]; caption: strin
           return (
             <g key={tick}>
               <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="rgba(28,25,21,0.08)" />
-              <text x={pad.left - 8} y={y + 4} textAnchor="end" fill="#5c564e" fontSize="11">
+              <text x={pad.left - 8} y={y + 4} textAnchor="end" fill="#64748b" fontSize="11">
                 {Math.round(tick)}
               </text>
             </g>
           )
         })}
         {area ? <path d={area} fill={`url(#${fillId})`} /> : null}
-        {line ? <path d={line} fill="none" stroke="#27306b" strokeWidth="2.5" strokeLinejoin="round" /> : null}
+        {line ? <path d={line} fill="none" stroke="#2f3e9e" strokeWidth="2.5" strokeLinejoin="round" /> : null}
         {coords.map((point, index) => {
           if (!labelAt.has(index)) return null
           const edge = index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'
           return (
-            <text key={points[index]!.label} x={point.x} y={height - 8} textAnchor={edge} fill="#5c564e" fontSize="11">
+            <text key={points[index]!.label} x={point.x} y={height - 8} textAnchor={edge} fill="#64748b" fontSize="11">
               {points[index]!.label}
             </text>
           )
@@ -222,10 +222,10 @@ export function AreaChart({ points, caption }: { points: Point[]; caption: strin
               x2={coords[active].x}
               y1={pad.top}
               y2={baseline}
-              stroke="#9a7433"
+              stroke="#c88a1e"
               strokeDasharray="3 4"
             />
-            <circle cx={coords[active].x} cy={coords[active].y} r="4.5" fill="#fbf8f3" stroke="#9a7433" strokeWidth="2.5" />
+            <circle cx={coords[active].x} cy={coords[active].y} r="4.5" fill="#ffffff" stroke="#c88a1e" strokeWidth="2.5" />
           </g>
         ) : null}
       </svg>

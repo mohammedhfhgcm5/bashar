@@ -43,7 +43,12 @@ export function PropertyFields({
   const f = input(s, set, disabled)
   return (
     <details className={panel}>
-      <summary className="cursor-pointer font-semibold">تفاصيل العقار والمساحة • اختيارية</summary>
+      <summary>
+        <span>
+          <span className="block text-sm font-bold text-ink">تفاصيل العقار والمساحة</span>
+          <span className="block text-xs font-normal text-muted">اختيارية · تساعد في تقدير التكلفة بدقة أكبر</span>
+        </span>
+      </summary>
       <div className={grid}>
         {f('capacity', 'صفة مقدم البلاغ')}
         {f('region', 'المحافظة أو منطقة التسعير')}
@@ -85,13 +90,16 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
           const p = s.photos.find((x) => x.image === key) ?? { image: key }
           const detections = images.find((x) => x.imageId === key)?.detections ?? []
           return (
-            <div key={key} className={panel}>
-              <strong>
-                {i + 1} · {name}
-              </strong>
-              <div className="max-w-xs">
-                <ReportImage url={photos[i].url} file={photos[i].file} name={name} detections={detections} />
+            <div key={key} className="surface grid gap-5 p-5 sm:grid-cols-[14rem_1fr]">
+              <div className="space-y-2">
+                <div className="overflow-hidden rounded-xl">
+                  <ReportImage url={photos[i].url} file={photos[i].file} name={name} detections={detections} />
+                </div>
+                <p className="truncate text-xs font-medium text-muted">
+                  <span className="font-bold text-ink">{i + 1}</span> · {name}
+                </p>
               </div>
+              <div className="space-y-4">
               <div className={grid}>
                 <Field label="مكان الصورة">
                   <select
@@ -125,11 +133,17 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                     elements,
                   )}
               </div>
-              {detections.map((d, j) => (
-                <p key={j}>
-                  {d.label} · {damageLevelLabel[d.level]} · ثقة {fmt(100 * d.confidence)}٪
-                </p>
-              ))}
+              {detections.length > 0 && (
+                <ul className="flex flex-wrap gap-2">
+                  {detections.map((d, j) => (
+                    <li key={j} className="inline-flex items-center gap-2 rounded-full border border-line bg-subtle px-3 py-1 text-xs font-semibold text-slate-700">
+                      {d.label} · {damageLevelLabel[d.level]}
+                      <span className="text-pine">{fmt(100 * d.confidence)}٪</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              </div>
             </div>
           )
         })}
@@ -137,7 +151,12 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
     )
   return (
     <div className="space-y-4">
-      {!s.rooms.length && <p>لم تُضف غرفاً بعد. يمكنك المتابعة إن تعذّر تقييمها.</p>}
+      {!s.rooms.length && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-10 text-center">
+          <p className="font-semibold text-ink">لم تُضف غرفاً بعد</p>
+          <p className="mt-1 text-sm text-muted">يمكنك المتابعة إن تعذّر تقييمها.</p>
+        </div>
+      )}
       {s.rooms.map((r, i) => {
         const f = input(r, roomChange),
           g = geometry(r),
@@ -176,18 +195,35 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
         }
         return (
           <article className={panel} key={r.id}>
-            <h3 className="flex flex-wrap items-center justify-between gap-2 font-semibold">
-              {i + 1} · {r.name} — {r.type}{' '}
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-pine-50 text-sm font-bold text-pine">
+                  {i + 1}
+                </span>
+                <div>
+                  <h3 className="font-bold text-ink">{r.name}</h3>
+                  <p className="text-xs text-muted">{r.type}</p>
+                </div>
+              </div>
               {vision.suggestedLevel && <DamageBadge level={vision.suggestedLevel} />}
-            </h3>
-            <p className="text-sm">
-              {fmt(g.area)} م² · {r.condition} · الصور {linked.length} · الأضرار {r.damages.length} ·{' '}
-              {quote?.rooms.find((x) => x.id === r.id)?.total ?? 'لم تكتمل التكلفة'} {s.currency}
-            </p>
+            </header>
+            <ul className="flex flex-wrap gap-2 text-xs font-medium text-slate-600">
+              {[
+                `${fmt(g.area)} م²`,
+                r.condition,
+                `الصور ${linked.length}`,
+                `الأضرار ${r.damages.length}`,
+                `${quote?.rooms.find((x) => x.id === r.id)?.total ?? 'لم تكتمل التكلفة'} ${s.currency}`,
+              ].map((chip, k) => (
+                <li key={k} className="rounded-lg bg-subtle px-2.5 py-1 ring-1 ring-inset ring-line">
+                  {chip}
+                </li>
+              ))}
+            </ul>
             {step === 1 && (
               <>
-                <details open>
-                  <summary>تفاصيل الغرفة وتعديلها</summary>
+                <details open className="border-t border-line pt-4">
+                  <summary className="text-sm font-semibold text-slate-700">تفاصيل الغرفة وتعديلها</summary>
                   <div className={grid + ' mt-3'}>
                     {f('name', 'اسم الغرفة')}
                     {f('type', 'النوع', roomTypes)}
@@ -257,13 +293,26 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                       )
                     })}
                   </div>
-                  <p className="mt-3 text-sm">
-                    السقف {fmt(g.ceiling)} م² · المحيط {fmt(g.perimeter)} م · الجدران {fmt(g.gross)} م² ·
-                    الصافي {fmt(g.net)} م² · الحجم {fmt(g.volume)} م³
-                  </p>
+                  <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {(
+                      [
+                        ['السقف', `${fmt(g.ceiling)} م²`],
+                        ['المحيط', `${fmt(g.perimeter)} م`],
+                        ['الجدران', `${fmt(g.gross)} م²`],
+                        ['الصافي', `${fmt(g.net)} م²`],
+                        ['الحجم', `${fmt(g.volume)} م³`],
+                      ] as const
+                    ).map(([k, v]) => (
+                      <div key={k} className="surface-muted px-3 py-2">
+                        <dt className="text-[0.7rem] text-muted">{k}</dt>
+                        <dd className="text-sm font-bold text-ink">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
                 </details>
                 <Button
                   variant="danger"
+                  className="self-start"
                   onClick={() => {
                     if (confirm('حذف الغرفة وأضرارها؟ ستبقى الصور عامة.'))
                       set({
@@ -278,7 +327,7 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
               </>
             )}
             {step === 2 && (
-              <>
+              <div className={grid}>
                 {f('condition', 'حالة الغرفة', conditions)}
                 <Field label="إمكانية الوصول">
                   <select
@@ -296,17 +345,18 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                     <option value="false">غير متاحة</option>
                   </select>
                 </Field>
-              </>
+              </div>
             )}
             {step === 4 && (
               <>
+                <div className="flex flex-wrap gap-2">
                 {linked.map((p) =>
                   images
                     .find((img) => img.imageId === p.key)
                     ?.detections.map((det, j) => (
                       <Button
                         key={p.key + j}
-                        variant="ghost"
+                        variant="soft"
                         disabled={r.damages.some(
                           (d) => d.detection?.image === p.key && d.detection.index === j,
                         )}
@@ -316,6 +366,7 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                       </Button>
                     )),
                 )}
+                </div>
                 {r.damages.map((d, j) => {
                   const m = measure(r, d),
                     edit = input(d, (v) => {
@@ -343,8 +394,13 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                       (!x.entry.finish || x.entry.finish === s.finish),
                   )
                   return (
-                    <div className="space-y-3 rounded-xl bg-white/70 p-4" key={d.id}>
-                      <strong>الضرر {j + 1}</strong>
+                    <div className="surface-muted space-y-4 p-4" key={d.id}>
+                      <div className="flex items-center justify-between gap-2">
+                        <strong className="text-sm">الضرر {j + 1}</strong>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-pine ring-1 ring-inset ring-line">
+                          {fmt(m.quantity)} {m.unit}
+                        </span>
+                      </div>
                       <div className={grid}>
                         {edit('element', 'العنصر', elements)}
                         {edit('type', 'نوع الضرر')}
@@ -388,7 +444,7 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                         {edit('engineering', 'يحتاج إلى مراجعة هندسية', 'check')}
                         {edit('confirmed', 'أؤكد القياس', 'check')}
                       </div>
-                      <p>
+                      <p className="text-sm text-slate-600">
                         {fmt(m.quantity)} {m.unit}{' '}
                         {m.percent != null && ' · ' + fmt(m.percent) + '٪ من مساحة العنصر المعروفة'}{' '}
                         {(m.percent ?? 0) > 100 && ' • يلزم تدقيق هندسي'}
@@ -407,9 +463,9 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                           ))}
                         </select>
                       </Field>
-                      {!!linked.length && <p>اربط صور الضرر نفسه هنا لمنع تكرار التكلفة</p>}
+                      {!!linked.length && <p className="text-xs font-semibold text-muted">اربط صور الضرر نفسه هنا لمنع تكرار التكلفة</p>}
                       {linked.map((p) => (
-                        <label key={p.key} className="block text-sm">
+                        <label key={p.key} className="flex items-center gap-2 text-sm">
                           <input
                             type="checkbox"
                             checked={d.images.includes(p.key)}
@@ -437,14 +493,16 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                     </div>
                   )
                 })}
-                <Button onClick={() => add()}>إضافة ضرر يدوي</Button>
+                <Button variant="soft" className="self-start" onClick={() => add()}>+ إضافة ضرر يدوي</Button>
               </>
             )}
           </article>
         )
       })}
       {step === 1 && (
-        <Button
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white/60 px-4 py-5 text-sm font-bold text-pine hover:border-pine/50 hover:bg-pine-50"
           onClick={() =>
             set({
               ...s,
@@ -461,8 +519,9 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
             })
           }
         >
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-pine text-white">+</span>
           إضافة غرفة أو مرفق
-        </Button>
+        </button>
       )}
     </div>
   )

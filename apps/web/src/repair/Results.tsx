@@ -37,7 +37,7 @@ export function Results({
     q && { ESTIMATED: 'تقديري', INCOMPLETE: 'غير مكتمل', ENGINEERING: 'بانتظار مراجعة هندسية' }[q.status]
   return (
     <section className={panel}>
-      <h2 className="text-xl font-semibold">ملخص العقار والتكلفة</h2>
+      <h2 className="text-base font-bold">ملخص العقار والتكلفة</h2>
       <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         {Object.entries({
           'مساحة العقار م²': s.area,
@@ -57,7 +57,7 @@ export function Results({
           'من مساحة العقار ٪': s.area && affected != null ? (affected * 100) / s.area : undefined,
           الأضرار: rooms.reduce((n, r) => n + r.damages.length, 0),
         }).map(([label, n]) => (
-          <div key={label} className="rounded-xl bg-white/70 p-3">
+          <div key={label} className="surface-muted p-3">
             {label}
             <strong className="block text-lg">{fmt(n)}</strong>
           </div>
@@ -73,7 +73,7 @@ export function Results({
         const cost = q?.rooms.find((c) => c.id === r.id),
           v = roomVision(s, r, images)
         return (
-          <details key={r.id} className="border-t py-2">
+          <details key={r.id} className="border-t border-line py-3">
             <summary className="cursor-pointer font-semibold">
               {r.name} · {fmt(geometry(r).area)} م² · {r.condition} · {cost?.total ?? '—'} {q?.currency}
             </summary>
@@ -111,7 +111,7 @@ export function Results({
               const m = measure(r, d),
                 row = cost?.damages.find((x) => x.id === d.id)
               return (
-                <div key={d.id} className="my-2 rounded-xl bg-white/70 p-3">
+                <div key={d.id} className="surface-muted my-2 p-3">
                   <strong>
                     {d.element} · {d.type} · {d.level ? damageLevelLabel[d.level] : 'غير مؤكد'}
                   </strong>
@@ -172,7 +172,7 @@ export function Results({
                     'سعر الوحدة',
                     'الإجمالي',
                   ].map((t) => (
-                    <th className="p-2" key={t}>
+                    <th className="bg-subtle p-2.5 text-xs font-semibold text-muted" key={t}>
                       {t}
                     </th>
                   ))}
@@ -180,7 +180,7 @@ export function Results({
               </thead>
               <tbody>
                 {q.lines.map((l) => (
-                  <tr key={l.damage + l.rate.code} className="border-t">
+                  <tr key={l.damage + l.rate.code} className="border-t border-line">
                     {[
                       rooms.find((r) => r.id === l.room)?.name,
                       l.rate.name,
@@ -206,11 +206,11 @@ export function Results({
             {s.transport ?? '—'} · الأنقاض {s.debris ?? '—'} · إضافات {s.other ?? '—'}
           </p>
           {[...q.missing, ...q.engineering].map((m, i) => (
-            <p key={i} className="text-sm text-[#9f1239]">
+            <p key={i} className="text-sm text-danger">
               {m}
             </p>
           ))}
-          <div className="rounded-xl bg-pine p-4 font-semibold text-card">
+          <div className="rounded-xl bg-gradient-to-l from-pine to-indigo-500 p-5 text-lg font-bold text-white shadow-lift">
             {state} · الإجمالي {q.total ?? 'غير متاح'} {q.currency}
           </div>
         </>

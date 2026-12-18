@@ -47,13 +47,13 @@ export function OrganizationsPage() {
           <li key={org.id} className="flex flex-wrap items-center justify-between gap-3 surface px-4 py-3">
             <div>
               <p className="font-semibold">{org.name}</p>
-              <p className="text-sm text-[#5e574e]">{org.contactEmail} · {org.contactPhone}</p>
+              <p className="text-sm text-muted">{org.contactEmail} · {org.contactPhone}</p>
             </div>
             <Button type="button" variant="ghost" onClick={() => toggle.mutate(org)}>{org.isActive ? 'تعطيل' : 'تفعيل'}</Button>
           </li>
         ))}
       </ul>
-      {orgs.data && orgs.data.length === 0 ? <p className="text-sm text-[#5e574e]">لا توجد منظمات بعد.</p> : null}
+      {orgs.data && orgs.data.length === 0 ? <p className="text-sm text-muted">لا توجد منظمات بعد.</p> : null}
     </div>
   )
 }

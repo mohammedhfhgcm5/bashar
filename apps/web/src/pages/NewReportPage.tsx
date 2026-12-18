@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { type Survey, type Quote, surveySchema, linkPhotos, damageLevelLabel } from '@damage/shared'
+import { useEffect, type ReactNode } from 'react'
+import { type Survey, type Quote, surveySchema, linkPhotos, } from '@damage/shared'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { draftStore } from '../repair/draft'
@@ -20,7 +20,7 @@ import {
 import { ApiError, reportsApi } from '../api'
 import { MapCanvas } from '../components/MapCanvas'
 import { PhotoPicker } from '../components/PhotoPicker'
-import { Button, DamageBadge, ErrorNote, Field, PageTitle, fieldClass } from '../components/ui'
+import { Button, DamageBadge, ErrorNote, Field, Notice, PageTitle, SectionHeader, fieldClass } from '../components/ui'
 
 type Draft = {
   address: string
@@ -192,231 +192,350 @@ export function NewReportPage() {
     )
   }
 
+  const meta = steps[step]
+  const busy = waiting || mutation.isPending
+
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-4xl pb-28">
       <PageTitle
+        eyebrow={`الخطوة ${step + 1} من ${steps.length}`}
         title="بلاغ جديد"
         subtitle="أدخل ما تعرفه فقط. لا تدخل مكاناً غير آمن لالتقاط الصور أو القياس."
+        actions={
+          <Button variant="ghost" onClick={save}>
+            <SaveIcon />
+            حفظ على هذا الجهاز
+          </Button>
+        }
       />
-      <ol className="stepper" aria-label="خطوات البلاغ">
-        {[
-          'العقار',
-          'الغرف والمرافق',
-          'الغرف المتضررة',
-          'الصور والتحليل',
-          'الأضرار والقياس',
-          'تكلفة الإصلاح',
-          'المراجعة والإرسال',
-        ].map((label, index) => (
-          <li key={label} data-state={index === step ? 'current' : index < step ? 'done' : 'upcoming'}>
-            <button disabled={index > step || waiting} onClick={() => go(index)}>
-              {index + 1} · {label}
-            </button>
-          </li>
-        ))}
-      </ol>
-      {saved && (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setDraft(saved.draft)
-              edit(saved.survey)
-              setPreview(null)
-              setStep(Math.min(3, saved.step))
-              setNotice('تمت استعادة البيانات. أعد تقييم الصور عند الحاجة.')
-              setSaved(undefined)
-            }}
-          >
-            استكمال المسودة المحلية
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              void draftStore(uid, 'clear').then(() => setSaved(undefined))
-            }}
-          >
-            مسح المسودة المحلية
-          </Button>
-        </div>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {error ? <ErrorNote message={error} /> : null}
-      {step === 0 ? (
-        <section className="space-y-4">
-          <MapCanvas
-            pin={draft.lat && draft.lng ? { lat: Number(draft.lat), lng: Number(draft.lng) } : null}
-            onPick={(lat, lng) =>
-              setDraft((current) => ({ ...current, lat: lat.toFixed(6), lng: lng.toFixed(6) }))
-            }
-          />
-          <div className="flex flex-wrap gap-3">
-            <Button type="button" variant="ghost" onClick={locate}>
-              استخدام موقعي
-            </Button>
-            <span className="self-center text-sm text-[#5e574e]">
-              {draft.lat ? `${draft.lat} ، ${draft.lng}` : 'انقر على الخريطة لتحديد العقار'}
-            </span>
-          </div>
-          <Field label="العنوان">
-            <input
-              className={fieldClass}
-              value={draft.address}
-              onChange={(event) => setDraft({ ...draft, address: event.target.value })}
-            />
-          </Field>
-          <Field label="نوع العقار">
-            <select
-              className={fieldClass}
-              value={draft.propertyType}
-              onChange={(event) => setDraft({ ...draft, propertyType: event.target.value as PropertyType })}
-            >
-              {Object.values(PropertyType).map((type) => (
-                <option key={type} value={type}>
-                  {propertyTypeLabel[type]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="وصف الضرر">
-            <textarea
-              className={`${fieldClass} min-h-32`}
-              value={draft.description}
-              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-            />
-          </Field>
-          <PropertyFields s={survey} set={edit} />
-        </section>
-      ) : null}
-      {[1, 2, 4].includes(step) && editor}
-      {step === 3 && (
-        <section className="space-y-4">
-          <PhotoPicker
-            files={draft.files}
-            max={MAX_IMAGES}
-            onChange={(files) => {
-              const remap = (key: string) => String(files.indexOf(draft.files[Number(key)]))
-              const next = linkPhotos(survey, remap)
-              edit({
-                ...next,
-                photos: next.photos.filter((p) => p.image !== '-1'),
-                rooms: next.rooms.map((r) => ({
-                  ...r,
-                  damages: r.damages.map((d) => ({
-                    ...d,
-                    images: d.images.filter((k) => k !== '-1'),
-                    ...(d.detection?.image === '-1'
-                      ? { detection: undefined, original: undefined, source: 'MANUAL' as const }
-                      : {}),
-                  })),
-                })),
-              })
-              setPreview(null)
-              setDraft((current) => ({ ...current, files }))
-            }}
-          />
-          <div className="surface space-y-3 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-semibold">مستوى الضرر</h2>
-              {freshPreview?.status === 'READY' ? (
-                <DamageBadge level={freshPreview.suggestedLevel ?? DamageLevel.LOW} />
-              ) : null}
-            </div>
-            <p className="text-sm leading-7 text-[#5e574e]">
-              {freshPreview?.summary ?? 'ارفع الصور ثم أرسلها للنموذج ليحدد مستوى الضرر.'}
-            </p>
-            {freshPreview?.confidence != null ? (
-              <p className="text-sm text-[#5e574e]">الثقة {Math.round(freshPreview.confidence * 100)}٪</p>
-            ) : null}
-            {freshPreview && freshPreview.totals.length > 0 ? (
-              <ul className="flex flex-wrap gap-2">
-                {freshPreview.totals.map((row) => (
-                  <li
-                    key={row.key}
-                    className="rounded-full bg-white/80 px-3 py-1 text-xs font-medium text-ink"
-                  >
-                    {row.label} · {row.count}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={previewMutation.isPending || draft.files.length === 0}
-              onClick={() => previewMutation.mutate(draft.files)}
-            >
-              {previewMutation.isPending ? 'جارٍ التقييم…' : 'تقييم الصور بالنموذج'}
-            </Button>
-          </div>
 
-          {editor}
-        </section>
-      )}
-      {step === 5 && (
-        <div className="flex items-end gap-3">
-          {input(survey, edit, waiting)('currency', 'عملة التقدير', ['SYP', 'USD'])}
-          <Button disabled={waiting} onClick={() => go(5)}>
-            إعادة حساب
-          </Button>
+      <nav className="surface mb-5 px-3 pb-3 pt-4 sm:px-5" aria-label="خطوات البلاغ">
+        <ol className="stepper">
+          {steps.map(({ label }, index) => {
+            const state = index === step ? 'current' : index < step ? 'done' : 'upcoming'
+            return (
+              <li key={label} data-state={state}>
+                <button disabled={index > step || waiting} onClick={() => go(index)} aria-current={state === 'current' ? 'step' : undefined}>
+                  <span className="dot">{state === 'done' ? <CheckIcon /> : index + 1}</span>
+                  <span className="label">{label}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+        <div className="meter mt-3" aria-hidden>
+          <span style={{ ['--meter' as string]: (step + 1) / steps.length }} />
         </div>
-      )}
-      {step === 6 && (
-        <section className="surface space-y-3 p-4">
-          <h2>
-            {propertyTypeLabel[draft.propertyType]} · {draft.address}
-          </h2>
-          <p>{draft.description}</p>
-          <p>
-            الصور {draft.files.length} · اقتراح النموذج{' '}
-            {freshPreview?.suggestedLevel ? damageLevelLabel[freshPreview.suggestedLevel] : 'غير متاح'}
-          </p>
-          {input(draft, setDraft)(
-            'damageLevel',
-            'مستوى الضرر عند غياب التحليل',
-            Object.values(DamageLevel),
-            !!freshPreview?.suggestedLevel,
+      </nav>
+
+      <div className="space-y-4">
+        {saved && (
+          <div className="surface flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50/60 p-4">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-100 text-amber-700" aria-hidden>
+                <SaveIcon />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-ink">لديك مسودة محفوظة على هذا الجهاز</p>
+                <p className="text-xs text-muted">يمكنك متابعتها من حيث توقفت أو حذفها والبدء من جديد.</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  void draftStore(uid, 'clear').then(() => setSaved(undefined))
+                }}
+              >
+                حذف
+              </Button>
+              <Button
+                onClick={() => {
+                  setDraft(saved.draft)
+                  edit(saved.survey)
+                  setPreview(null)
+                  setStep(Math.min(3, saved.step))
+                  setNotice('تمت استعادة البيانات. أعد تقييم الصور عند الحاجة.')
+                  setSaved(undefined)
+                }}
+              >
+                استكمال المسودة
+              </Button>
+            </div>
+          </div>
+        )}
+        {notice && <Notice>{notice}</Notice>}
+        {error ? <ErrorNote message={error} /> : null}
+
+        <div key={step} className="fade-in space-y-4">
+          <SectionHeader title={meta.label} body={meta.body} />
+
+          {step === 0 ? (
+            <>
+              <section className="surface overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-pine-50 text-pine" aria-hidden>
+                      <PinIcon />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold">موقع العقار</h3>
+                      <p className="text-xs text-muted" dir={draft.lat ? 'ltr' : undefined}>
+                        {draft.lat ? `${draft.lat}, ${draft.lng}` : 'انقر على الخريطة لتحديد النقطة'}
+                      </p>
+                    </div>
+                  </div>
+                  <Button type="button" variant="soft" onClick={locate}>
+                    <LocateIcon />
+                    استخدام موقعي
+                  </Button>
+                </div>
+                <div className="[&>.surface]:rounded-none [&>.surface]:border-0 [&>.surface]:shadow-none [&>.surface]:h-[min(55vh,420px)]">
+                  <MapCanvas
+                    pin={draft.lat && draft.lng ? { lat: Number(draft.lat), lng: Number(draft.lng) } : null}
+                    onPick={(lat, lng) =>
+                      setDraft((current) => ({ ...current, lat: lat.toFixed(6), lng: lng.toFixed(6) }))
+                    }
+                  />
+                </div>
+              </section>
+
+              <section className="surface space-y-4 p-5">
+                <h3 className="text-sm font-bold">المعلومات الأساسية</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="العنوان">
+                    <input
+                      className={fieldClass}
+                      placeholder="الحي، الشارع، رقم البناء"
+                      value={draft.address}
+                      onChange={(event) => setDraft({ ...draft, address: event.target.value })}
+                    />
+                  </Field>
+                  <Field label="نوع العقار">
+                    <select
+                      className={fieldClass}
+                      value={draft.propertyType}
+                      onChange={(event) => setDraft({ ...draft, propertyType: event.target.value as PropertyType })}
+                    >
+                      {Object.values(PropertyType).map((type) => (
+                        <option key={type} value={type}>
+                          {propertyTypeLabel[type]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="وصف الضرر">
+                  <textarea
+                    className={`${fieldClass} min-h-32 resize-y leading-7`}
+                    placeholder="صف ما حدث وما تراه من أضرار ظاهرة…"
+                    value={draft.description}
+                    onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                  />
+                </Field>
+              </section>
+              <PropertyFields s={survey} set={edit} />
+            </>
+          ) : null}
+          {[1, 2, 4].includes(step) && editor}
+          {step === 3 && (
+            <>
+              <PhotoPicker
+                files={draft.files}
+                max={MAX_IMAGES}
+                onChange={(files) => {
+                  const remap = (key: string) => String(files.indexOf(draft.files[Number(key)]))
+                  const next = linkPhotos(survey, remap)
+                  edit({
+                    ...next,
+                    photos: next.photos.filter((p) => p.image !== '-1'),
+                    rooms: next.rooms.map((r) => ({
+                      ...r,
+                      damages: r.damages.map((d) => ({
+                        ...d,
+                        images: d.images.filter((k) => k !== '-1'),
+                        ...(d.detection?.image === '-1'
+                          ? { detection: undefined, original: undefined, source: 'MANUAL' as const }
+                          : {}),
+                      })),
+                    })),
+                  })
+                  setPreview(null)
+                  setDraft((current) => ({ ...current, files }))
+                }}
+              />
+              <section className="surface overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-pine text-white" aria-hidden>
+                      <SparkIcon />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold">تحليل الصور بالذكاء الاصطناعي</h3>
+                      <p className="text-xs text-muted">يقترح النموذج مستوى الضرر من الصور المرفوعة.</p>
+                    </div>
+                  </div>
+                  {freshPreview?.status === 'READY' ? (
+                    <DamageBadge level={freshPreview.suggestedLevel ?? DamageLevel.LOW} />
+                  ) : null}
+                </div>
+                <div className="space-y-3 border-t border-line bg-subtle px-5 py-4">
+                  <p className="text-sm leading-7 text-slate-600">
+                    {freshPreview?.summary ?? 'ارفع الصور ثم أرسلها للنموذج ليحدد مستوى الضرر.'}
+                  </p>
+                  {freshPreview?.confidence != null ? (
+                    <div className="max-w-xs space-y-1.5">
+                      <div className="flex justify-between text-xs font-semibold text-slate-600">
+                        <span>درجة الثقة</span>
+                        <span>{Math.round(freshPreview.confidence * 100)}٪</span>
+                      </div>
+                      <div className="meter">
+                        <span style={{ ['--meter' as string]: freshPreview.confidence }} />
+                      </div>
+                    </div>
+                  ) : null}
+                  {freshPreview && freshPreview.totals.length > 0 ? (
+                    <ul className="flex flex-wrap gap-2">
+                      {freshPreview.totals.map((row) => (
+                        <li key={row.key} className="rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                          {row.label} <span className="text-pine">· {row.count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <Button
+                    type="button"
+                    disabled={previewMutation.isPending || draft.files.length === 0}
+                    onClick={() => previewMutation.mutate(draft.files)}
+                  >
+                    <SparkIcon />
+                    {previewMutation.isPending ? 'جارٍ التقييم…' : freshPreview ? 'إعادة التقييم' : 'تقييم الصور بالنموذج'}
+                  </Button>
+                </div>
+              </section>
+              {editor}
+            </>
           )}
-        </section>
-      )}
-      {step === 6 && <PropertyFields s={survey} set={() => {}} disabled />}
-      {step >= 5 && <Results s={survey} q={quote} photos={photos} images={images} />}
-      <div className="flex flex-wrap gap-2">
-        {step > 0 && (
-          <Button variant="ghost" disabled={waiting || mutation.isPending} onClick={() => go(step - 1)}>
-            السابق
-          </Button>
-        )}
-        <Button variant="ghost" onClick={save}>
-          حفظ على هذا الجهاز
-        </Button>
-        {step < 6 ? (
-          <Button disabled={waiting || previewMutation.isPending} onClick={() => go(step + 1)}>
-            {waiting ? 'جارٍ الحساب…' : 'التالي'}
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="ghost"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate({ intent: ReportStatus.DRAFT, damageLevel: draft.damageLevel })}
-            >
-              حفظ مسودة في حسابي
-            </Button>
-            <Button
-              disabled={mutation.isPending}
-              onClick={() =>
-                mutation.mutate({
-                  intent: ReportStatus.SUBMITTED,
-                  damageLevel: freshPreview?.suggestedLevel ?? draft.damageLevel,
-                })
-              }
-            >
-              إرسال البلاغ
-            </Button>
-          </>
-        )}
+          {step === 5 && (
+            <section className="surface flex flex-wrap items-end gap-3 p-5">
+              <div className="min-w-48 flex-1">{input(survey, edit, waiting)('currency', 'عملة التقدير', ['SYP', 'USD'])}</div>
+              <Button variant="soft" disabled={waiting} onClick={() => go(5)}>
+                إعادة حساب
+              </Button>
+            </section>
+          )}
+          {step === 6 && (
+            <section className="surface overflow-hidden">
+              <div className="border-b border-line p-5">
+                <p className="text-xs font-semibold text-pine">{propertyTypeLabel[draft.propertyType]}</p>
+                <h3 className="mt-1 text-lg font-bold">{draft.address || 'بدون عنوان'}</h3>
+                {draft.description ? <p className="mt-2 text-sm leading-7 text-slate-600">{draft.description}</p> : null}
+              </div>
+              <dl className="grid grid-cols-2 divide-x divide-x-reverse divide-line border-b border-line sm:grid-cols-3">
+                <div className="p-4">
+                  <dt className="text-xs text-muted">الصور</dt>
+                  <dd className="mt-1 text-lg font-bold">{draft.files.length}</dd>
+                </div>
+                <div className="p-4">
+                  <dt className="text-xs text-muted">الغرف</dt>
+                  <dd className="mt-1 text-lg font-bold">{survey.rooms.length}</dd>
+                </div>
+                <div className="col-span-2 border-t border-line p-4 sm:col-span-1 sm:border-t-0">
+                  <dt className="text-xs text-muted">اقتراح النموذج</dt>
+                  <dd className="mt-1.5">
+                    {freshPreview?.suggestedLevel ? (
+                      <DamageBadge level={freshPreview.suggestedLevel} />
+                    ) : (
+                      <span className="text-sm font-semibold text-slate-500">غير متاح</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              <div className="p-5">
+                {input(draft, setDraft)(
+                  'damageLevel',
+                  'مستوى الضرر عند غياب التحليل',
+                  Object.values(DamageLevel),
+                  !!freshPreview?.suggestedLevel,
+                )}
+              </div>
+            </section>
+          )}
+          {step === 6 && <PropertyFields s={survey} set={() => {}} disabled />}
+          {step >= 5 && <Results s={survey} q={quote} photos={photos} images={images} />}
+        </div>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-white/85 backdrop-blur-xl md:mr-64">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3 md:px-0">
+          <div>
+            {step > 0 && (
+              <Button variant="ghost" disabled={busy} onClick={() => go(step - 1)}>
+                <ArrowIcon dir="next" />
+                السابق
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {step < 6 ? (
+              <Button className="min-w-32" disabled={waiting || previewMutation.isPending} onClick={() => go(step + 1)}>
+                {waiting ? 'جارٍ الحساب…' : `التالي: ${steps[step + 1].label}`}
+                <ArrowIcon dir="prev" />
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate({ intent: ReportStatus.DRAFT, damageLevel: draft.damageLevel })}
+                >
+                  حفظ مسودة في حسابي
+                </Button>
+                <Button
+                  className="min-w-32"
+                  disabled={mutation.isPending}
+                  onClick={() =>
+                    mutation.mutate({
+                      intent: ReportStatus.SUBMITTED,
+                      damageLevel: freshPreview?.suggestedLevel ?? draft.damageLevel,
+                    })
+                  }
+                >
+                  {mutation.isPending ? 'جارٍ الإرسال…' : 'إرسال البلاغ'}
+                  <SendIcon />
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   )
 }
+
+const steps = [
+  { label: 'العقار', body: 'حدّد موقع العقار على الخريطة وأدخل معلوماته الأساسية.' },
+  { label: 'الغرف والمرافق', body: 'أضف غرف العقار ومرافقه مع أبعادها التقريبية.' },
+  { label: 'الغرف المتضررة', body: 'حدّد حالة كل غرفة وإمكانية الوصول إليها.' },
+  { label: 'الصور والتحليل', body: 'ارفع صور الضرر ودع النموذج يقترح مستوى الضرر.' },
+  { label: 'الأضرار والقياس', body: 'أكّد الأضرار المكتشفة أو أضفها يدوياً مع قياساتها.' },
+  { label: 'تكلفة الإصلاح', body: 'تقدير تلقائي لتكلفة الإصلاح بناءً على القياسات والأسعار.' },
+  { label: 'المراجعة والإرسال', body: 'راجع البيانات قبل إرسال البلاغ للمراجعة.' },
+]
+
+function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {children}
+    </svg>
+  )
+}
+const CheckIcon = () => <Svg size={15}><path d="M5 12.5l4.5 4.5L19 7.5" /></Svg>
+const SaveIcon = () => <Svg><path d="M5 4h11l3 3v13H5z" /><path d="M8 4v5h7V4M8 20v-6h8v6" /></Svg>
+const PinIcon = () => <Svg size={18}><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></Svg>
+const LocateIcon = () => <Svg><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></Svg>
+const SparkIcon = () => <Svg size={18}><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></Svg>
+const SendIcon = () => <Svg><path d="M20 4L4 11l6 2.5L12.5 20z" /><path d="M10 13.5L20 4" /></Svg>
+const ArrowIcon = ({ dir }: { dir: 'next' | 'prev' }) => (
+  <Svg>{dir === 'prev' ? <path d="M15 6l-6 6 6 6" /> : <path d="M9 6l6 6-6 6" />}</Svg>
+)

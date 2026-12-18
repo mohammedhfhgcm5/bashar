@@ -34,7 +34,7 @@ export function ReportsPage() {
         hideStatus={user?.role === Role.ORGANIZATION}
       />
       {query.isError ? <ErrorNote message="تعذر تحميل البلاغات" /> : null}
-      {query.isLoading ? <p className="text-sm text-[#5e574e]">جارٍ التحميل…</p> : null}
+      {query.isLoading ? <p className="text-sm text-muted">جارٍ التحميل…</p> : null}
       {query.data && query.data.items.length === 0 ? (
         <EmptyState title="لا توجد بلاغات" body="غيّر عوامل التصفية أو أنشئ بلاغاً جديداً إذا كان الدور يسمح بذلك." />
       ) : null}
@@ -42,7 +42,7 @@ export function ReportsPage() {
         <>
           <div className="overflow-hidden surface">
             <table className="w-full text-sm">
-              <thead className="bg-[#f6f1e8] text-[#5e574e]">
+              <thead className="bg-subtle text-xs text-muted">
                 <tr>
                   <th className="px-4 py-3 text-right font-medium">الرمز</th>
                   <th className="px-4 py-3 text-right font-medium">العنوان</th>
@@ -53,12 +53,12 @@ export function ReportsPage() {
               </thead>
               <tbody>
                 {query.data.items.map((item) => (
-                  <tr key={item.id} className="border-t border-line">
+                  <tr key={item.id} className="border-t border-line transition-colors hover:bg-subtle/70">
                     <td className="px-4 py-3">
                       <Link className="font-semibold text-pine underline-offset-4 hover:underline" to={`/reports/${item.id}`}>
                         {item.referenceCode}
                       </Link>
-                      <div className="text-xs text-[#5e574e]">{propertyTypeLabel[item.property.propertyType]} · {item.imageCount} صور</div>
+                      <div className="text-xs text-muted">{propertyTypeLabel[item.property.propertyType]} · {item.imageCount} صور</div>
                     </td>
                     <td className="px-4 py-3">{item.property.address}</td>
                     <td className="px-4 py-3"><DamageBadge level={item.damageLevel} /></td>
@@ -69,7 +69,7 @@ export function ReportsPage() {
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-[#5e574e]">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
             <p>
               صفحة {page} من {pageCount} · {total} بلاغ
             </p>

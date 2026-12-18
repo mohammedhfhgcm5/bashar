@@ -48,7 +48,7 @@ export function PhotoPicker({ files, max = MAX_IMAGES, onChange }: PhotoPickerPr
 
   return (
     <div
-      className={`surface relative p-4 sm:p-5 ${over ? 'ring-2 ring-brass/50' : ''}`}
+      className={`surface relative p-5 ${over ? 'ring-2 ring-pine/40' : ''}`}
       onDragEnter={(event) => {
         event.preventDefault()
         setOver(true)
@@ -68,7 +68,7 @@ export function PhotoPicker({ files, max = MAX_IMAGES, onChange }: PhotoPickerPr
       }}
     >
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium tracking-tight text-ink/80">الصور</h2>
+        <h2 className="text-sm font-bold text-ink">صور الضرر</h2>
         <p className="text-xs font-medium text-muted">
           {files.length} من {max}
         </p>
@@ -84,20 +84,20 @@ export function PhotoPicker({ files, max = MAX_IMAGES, onChange }: PhotoPickerPr
         onChange={(event) => take(Array.from(event.target.files ?? []))}
       />
       {files.length === 0 ? (
-        <button type="button" className="photo-zone flex w-full flex-col items-center rounded-xl border border-dashed border-line bg-white/55 px-6 py-8 text-center" aria-label="اختيار الصور" onClick={open}>
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#f8efd8] text-brass" aria-hidden>
+        <button type="button" className="photo-zone flex w-full flex-col items-center rounded-2xl border-2 border-dashed border-slate-300 bg-subtle px-6 py-12 hover:border-pine/50 hover:bg-pine-50/50 text-center" aria-label="اختيار الصور" onClick={open}>
+          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-pine-50 text-pine" aria-hidden>
             <ImageIcon />
           </span>
           <span className="mt-4 text-base font-semibold text-ink">أفلت صور الضرر هنا</span>
           <span className="mt-1 text-sm leading-6 text-muted">أو اخترها من جهازك. JPEG و PNG و WebP.</span>
-          <span className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-pine px-4 text-sm font-semibold text-card">اختيار الصور</span>
+          <span className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-pine px-4 text-sm font-semibold text-white">اختيار الصور</span>
         </button>
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {files.map((file, index) => (
             <li key={`${file.name}-${file.size}-${index}`}>
               <figure className="space-y-1.5">
-                <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#ece7df]">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-subtle">
                   {urls[index] ? <img src={urls[index]} alt={file.name} className="h-full w-full object-cover" /> : null}
                   <button
                     type="button"
@@ -116,7 +116,7 @@ export function PhotoPicker({ files, max = MAX_IMAGES, onChange }: PhotoPickerPr
             <li>
               <button
                 type="button"
-                className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-white/55 text-sm font-semibold text-ink"
+                className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-subtle text-sm font-semibold text-pine hover:border-pine/50"
                 onClick={open}
               >
                 <PlusIcon />
@@ -127,11 +127,11 @@ export function PhotoPicker({ files, max = MAX_IMAGES, onChange }: PhotoPickerPr
         </ul>
       )}
       {over ? (
-        <div className="pointer-events-none absolute inset-3 grid place-items-center rounded-xl border border-dashed border-brass bg-[#fbf8f3]/95 text-sm font-semibold text-brass">
+        <div className="pointer-events-none absolute inset-3 grid place-items-center rounded-xl border border-dashed border-pine bg-white/95 text-sm font-semibold text-pine">
           أفلت الصور هنا
         </div>
       ) : null}
-      {note ? <p className="mt-3 text-sm text-[#9f1239]">{note}</p> : null}
+      {note ? <p className="mt-3 text-sm text-danger">{note}</p> : null}
     </div>
   )
 }

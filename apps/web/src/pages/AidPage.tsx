@@ -113,14 +113,14 @@ export function AidPage() {
           <div className="md:col-span-2"><Button type="submit" disabled={create.isPending || !form.reportId}>تسجيل التوزيع</Button></div>
         </form>
       ) : null}
-      {(aid.data ?? []).length === 0 && !aid.isLoading ? <p className="text-sm text-[#5e574e]">لا توجد توزيعات بعد.</p> : null}
+      {(aid.data ?? []).length === 0 && !aid.isLoading ? <p className="text-sm text-muted">لا توجد توزيعات بعد.</p> : null}
       <ul className="space-y-3">
         {(aid.data ?? []).map((row) => (
           <li key={row.id} className="space-y-3 surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <Link className="font-semibold text-pine" to={`/reports/${row.report.id}`}>{row.report.referenceCode}</Link>
-                <p className="text-sm text-[#5e574e]">
+                <p className="text-sm text-muted">
                   {aidTypeLabel[row.aidType]} · {row.report.property?.address}
                   {row.organization?.name ? ` · ${row.organization.name}` : ''}
                 </p>
@@ -128,7 +128,7 @@ export function AidPage() {
               <DamageBadge level={row.report.damageLevel} />
             </div>
             <p className="text-sm">الحالة: {aidStatusLabel[row.status]}</p>
-            {row.notes ? <p className="text-sm text-[#5e574e]">{row.notes}</p> : null}
+            {row.notes ? <p className="text-sm text-muted">{row.notes}</p> : null}
             {!readOnly ? (
               <div className="flex flex-wrap gap-2">
                 {Object.values(AidStatus).map((status) => (

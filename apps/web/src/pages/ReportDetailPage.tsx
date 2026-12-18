@@ -102,15 +102,15 @@ export function ReportDetailPage() {
       </div>
       {error ? <ErrorNote message={error} /> : null}
       {report.rejectionReason ? (
-        <p className="rounded-xl bg-[#f8d7e1] px-4 py-3 text-sm text-[#9f1239]">سبب الرفض: {report.rejectionReason}</p>
+        <p className="rounded-xl bg-danger-50 px-4 py-3 text-sm text-danger">سبب الرفض: {report.rejectionReason}</p>
       ) : null}
       <section className="grid gap-4 surface p-5 md:grid-cols-2">
         <p className="md:col-span-2 leading-7">{report.description}</p>
-        <p className="text-sm text-[#5e574e]">النوع: {propertyTypeLabel[report.property.propertyType]}</p>
-        <p className="text-sm text-[#5e574e]">الموقع: {report.property.lat.toFixed(5)} ، {report.property.lng.toFixed(5)}</p>
-        <p className="text-sm text-[#5e574e]">مقدّم البلاغ: {report.submittedBy.fullName}</p>
-        {report.submittedBy.phone ? <p className="text-sm text-[#5e574e]">الهاتف: {report.submittedBy.phone}</p> : null}
-        {report.submittedBy.email ? <p className="text-sm text-[#5e574e]">البريد: {report.submittedBy.email}</p> : null}
+        <p className="text-sm text-muted">النوع: {propertyTypeLabel[report.property.propertyType]}</p>
+        <p className="text-sm text-muted">الموقع: {report.property.lat.toFixed(5)} ، {report.property.lng.toFixed(5)}</p>
+        <p className="text-sm text-muted">مقدّم البلاغ: {report.submittedBy.fullName}</p>
+        {report.submittedBy.phone ? <p className="text-sm text-muted">الهاتف: {report.submittedBy.phone}</p> : null}
+        {report.submittedBy.email ? <p className="text-sm text-muted">البريد: {report.submittedBy.email}</p> : null}
       </section>
       <AssessmentPanel
         report={report}
@@ -123,10 +123,10 @@ export function ReportDetailPage() {
           return (
             <figure key={image.id} className="space-y-2">
               <ReportImage url={image.url} name={image.originalName} detections={detections} />
-              <figcaption className="flex items-center justify-between gap-2 text-xs text-[#5e574e]">
+              <figcaption className="flex items-center justify-between gap-2 text-xs text-muted">
                 <span className="truncate">{image.originalName}</span>
                 {ownerEdit ? (
-                  <button className="shrink-0 text-[#9f1239]" onClick={() => removeImage.mutate(image.id)}>حذف</button>
+                  <button className="shrink-0 text-danger" onClick={() => removeImage.mutate(image.id)}>حذف</button>
                 ) : null}
               </figcaption>
               {detections.length > 0 ? (
@@ -134,7 +134,7 @@ export function ReportDetailPage() {
                   {detections.length} كشف · أعلى ثقة {Math.round(Math.max(...detections.map((item) => item.confidence)) * 100)}٪
                 </p>
               ) : (
-                <p className="text-xs text-[#5e574e]">لا يوجد كشف على هذه الصورة</p>
+                <p className="text-xs text-muted">لا يوجد كشف على هذه الصورة</p>
               )}
             </figure>
           )
@@ -178,7 +178,7 @@ export function ReportDetailPage() {
             {report.reviewLogs.map((log) => (
               <li key={log.id} className="surface px-4 py-3 text-sm">
                 <span className="font-semibold">{reviewActionLabel[log.action]}</span>
-                <span className="text-[#5e574e]"> · {log.actor.fullName}</span>
+                <span className="text-muted"> · {log.actor.fullName}</span>
                 {log.note ? <p className="mt-1">{log.note}</p> : null}
               </li>
             ))}
@@ -202,9 +202,9 @@ export function ReportDetailPage() {
                   <span className="font-semibold">{aid.organization.name}</span>
                   <span>{aidStatusLabel[aid.status]}</span>
                 </div>
-                <p className="text-[#5e574e]">{aidTypeLabel[aid.aidType]}</p>
+                <p className="text-muted">{aidTypeLabel[aid.aidType]}</p>
                 {aid.scheduledAt ? (
-                  <p className="text-xs text-[#5e574e]">موعد: {new Date(aid.scheduledAt).toLocaleDateString('ar')}</p>
+                  <p className="text-xs text-muted">موعد: {new Date(aid.scheduledAt).toLocaleDateString('ar')}</p>
                 ) : null}
                 {aid.notes ? <p className="leading-6">{aid.notes}</p> : null}
               </li>
@@ -232,10 +232,10 @@ function AssessmentPanel({
         <h2 className="font-semibold">اقتراح النموذج</h2>
         {assessment?.suggestedLevel ? <DamageBadge level={assessment.suggestedLevel} /> : null}
       </div>
-      <p className="text-sm leading-7 text-[#5e574e]">
+      <p className="text-sm leading-7 text-muted">
         {assessment?.summary ?? 'لم تُقيَّم الصور بعد. التقييم يجمع كل صور البلاغ ثم يقترح نوع الضرر.'}
       </p>
-      <div className="flex flex-wrap gap-4 text-sm text-[#5e574e]">
+      <div className="flex flex-wrap gap-4 text-sm text-muted">
         {assessment?.confidence != null ? <p>الثقة {Math.round(assessment.confidence * 100)}٪</p> : null}
         {assessment?.coverageRatio != null ? (
           <p>تغطية التحديدات في الصور {Math.round(assessment.coverageRatio * 100)}٪ • لا تمثل مساحة الضرر بالمتر</p>
@@ -287,7 +287,7 @@ function OwnerEditor({
           setLng(nextLng)
         }}
       />
-      <p className="text-sm text-[#5e574e]">
+      <p className="text-sm text-muted">
         {lat.toFixed(5)} ، {lng.toFixed(5)} — انقر على الخريطة لنقل النقطة
       </p>
       <Field label="العنوان">

@@ -34,7 +34,7 @@ export function MapPage() {
       {query.isError ? <ErrorNote message="تعذر تحميل نقاط الخريطة" /> : null}
       <MapCanvas features={query.data} onBounds={setBox} />
       {query.data && query.data.features.length === 0 ? (
-        <p className="text-sm text-[#5e574e]">لا توجد بلاغات داخل هذا الإطار.</p>
+        <p className="text-sm text-muted">لا توجد بلاغات داخل هذا الإطار.</p>
       ) : null}
     </div>
   )

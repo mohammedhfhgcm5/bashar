@@ -91,7 +91,7 @@ export const AnimatedInput = forwardRef<HTMLInputElement, AnimatedInputProps>(fu
         ) : null}
       </motion.div>
       {hint ? (
-        <span id={hintId} className="mt-1.5 block text-sm text-[#9f1239]">
+        <span id={hintId} className="mt-1.5 block text-sm text-danger">
           {hint}
         </span>
       ) : null}

@@ -16,34 +16,34 @@ import { AreaChart, BarChart, DonutChart, type ChartSlice } from '../components/
 import { ErrorNote, PageTitle } from '../components/ui'
 
 const damageColor: Record<DamageLevel, string> = {
-  LOW: '#2f6f4e',
-  MEDIUM: '#9a7433',
-  HIGH: '#c2410c',
-  CRITICAL: '#9f1239',
+  LOW: '#059669',
+  MEDIUM: '#c88a1e',
+  HIGH: '#ea580c',
+  CRITICAL: '#e11d48',
 }
 
 const statusColor: Record<ReportStatus, string> = {
-  DRAFT: '#a3988c',
-  SUBMITTED: '#3d5a80',
-  UNDER_REVIEW: '#9a7433',
-  APPROVED: '#27306b',
-  REJECTED: '#9f1239',
+  DRAFT: '#94a3b8',
+  SUBMITTED: '#0ea5e9',
+  UNDER_REVIEW: '#c88a1e',
+  APPROVED: '#2f3e9e',
+  REJECTED: '#e11d48',
 }
 
 const propertyColor: Record<PropertyType, string> = {
-  VILLA: '#2f6f4e', ARAB_HOUSE:'#86652c', OFFICE:'#3d5a80', WAREHOUSE:'#754c72',
-  HOUSE: '#27306b',
-  APARTMENT: '#5c6494',
-  BUILDING: '#9a7433',
-  COMMERCIAL: '#c2410c',
-  OTHER: '#8a8178',
+  VILLA: '#059669', ARAB_HOUSE:'#b07818', OFFICE:'#0ea5e9', WAREHOUSE:'#8b5cf6',
+  HOUSE: '#2f3e9e',
+  APARTMENT: '#6366f1',
+  BUILDING: '#c88a1e',
+  COMMERCIAL: '#ea580c',
+  OTHER: '#94a3b8',
 }
 
 const aidColor: Record<AidStatus, string> = {
-  PLANNED: '#8a8178',
-  IN_PROGRESS: '#3d5a80',
-  DELIVERED: '#27306b',
-  CANCELLED: '#9f1239',
+  PLANNED: '#94a3b8',
+  IN_PROGRESS: '#0ea5e9',
+  DELIVERED: '#2f3e9e',
+  CANCELLED: '#e11d48',
 }
 
 function countOf<T extends string>(rows: { count: number }[], key: T, read: (row: { count: number }) => string) {

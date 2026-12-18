@@ -1,7 +1,7 @@
 import { DamageLevel, damageLevelLabel } from '@damage/shared'
 import { Field, fieldClass } from '../components/ui'
-export const grid = 'grid gap-3 sm:grid-cols-2'
-export const panel = 'surface space-y-4 p-4 sm:p-5'
+export const grid = 'grid gap-4 sm:grid-cols-2'
+export const panel = 'surface space-y-4 p-5'
 export function input<T extends object>(obj: T, change: (next: T) => void, disabled = false) {
   return (key: keyof T, label: string, type: string | readonly string[] = 'text', locked = false) => {
     const v = obj[key],
@@ -9,7 +9,7 @@ export function input<T extends object>(obj: T, change: (next: T) => void, disab
     const props = { className: fieldClass, disabled: disabled || locked, value: v == null ? '' : String(v) }
     if (type === 'check')
       return (
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex cursor-pointer items-center gap-2.5 self-end rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 has-[:checked]:border-pine/40 has-[:checked]:bg-pine-50 has-[:checked]:text-pine">
           <input
             type="checkbox"
             disabled={props.disabled}
