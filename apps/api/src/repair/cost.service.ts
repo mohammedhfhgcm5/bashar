@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { Decimal } from '@prisma/client/runtime/library'
 import {
+  byElement,
   conditions,
   measure,
   surveySchema,
@@ -103,15 +104,17 @@ export class CostService {
             return item
           }
         }
-        const options = catalog.filter(
-          ({ entry: e }) =>
-            e.kind === 'rule' &&
-            (!d.rule || d.rule === e.code) &&
-            e.element === d.element &&
-            e.type === d.type &&
-            e.unit === m.unit &&
-            e.levels.includes(d.level!) &&
-            (!e.finish || e.finish === s.finish),
+        const options = byElement(
+          catalog.filter(
+            ({ entry: e }) =>
+              e.kind === 'rule' &&
+              (!d.rule || d.rule === e.code) &&
+              e.type === d.type &&
+              e.unit === m.unit &&
+              e.levels.includes(d.level!) &&
+              (!e.finish || e.finish === s.finish),
+          ),
+          d.element,
         )
         const chosen = options[0]
         if (options.length !== 1 || chosen.entry.kind !== 'rule') {

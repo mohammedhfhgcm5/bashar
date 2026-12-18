@@ -43,6 +43,15 @@ function BoundsWatcher({ onBounds }: { onBounds: (box: BBox) => void }) {
   return null
 }
 
+/** Brings a pin set from outside the map (GPS, restored draft) into view. */
+function FollowPin({ pin }: { pin: { lat: number; lng: number } }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map.getBounds().contains([pin.lat, pin.lng])) map.flyTo([pin.lat, pin.lng], Math.max(map.getZoom(), 15))
+  }, [map, pin.lat, pin.lng])
+  return null
+}
+
 function Picker({ onPick }: { onPick: (lat: number, lng: number) => void }) {
   useMapEvents({
     click(event) {
@@ -72,6 +81,7 @@ export function MapCanvas({
         />
         {onBounds ? <BoundsWatcher onBounds={onBounds} /> : null}
         {onPick ? <Picker onPick={onPick} /> : null}
+        {pin ? <FollowPin pin={pin} /> : null}
         {pin ? <CircleMarker center={[pin.lat, pin.lng]} radius={10} pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#2f3e9e', fillOpacity: 0.95 }} /> : null}
         {features ? (
           <MarkerClusterGroup chunkedLoading>

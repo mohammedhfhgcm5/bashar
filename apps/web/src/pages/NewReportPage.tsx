@@ -1,5 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
-import { type Survey, type Quote, surveySchema, linkPhotos, } from '@damage/shared'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { type Survey, type Quote, type Revision, surveySchema, linkPhotos } from '@damage/shared'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { draftStore } from '../repair/draft'
@@ -8,7 +8,7 @@ import { Results } from '../repair/Results'
 import { input } from '../repair/Fields'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   DamageLevel,
   MAX_IMAGES,
@@ -65,7 +65,6 @@ export function NewReportPage() {
     try {
       const data = { draft, survey, step }
       await draftStore(uid, 'write', data)
-      setSaved(data)
       setNotice('حُفظت المسودة مع الصور على هذا الجهاز')
     } catch {
       setError('تعذر حفظ المسودة على الجهاز')
@@ -74,7 +73,10 @@ export function NewReportPage() {
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [draft, setDraft] = useState<Draft>(initial)
-  const [error, setError] = useState('')
+  // Every failure bumps n, so the alert scrolls into view even when the message repeats.
+  const [failure, setFailure] = useState({ text: '', n: 0 })
+  const error = failure.text
+  const setError = (text: string) => setFailure((prev) => ({ text, n: text ? prev.n + 1 : prev.n }))
   const [preview, setPreview] = useState<Preview | null>(null)
 
   const previewMutation = useMutation({
@@ -132,6 +134,43 @@ export function NewReportPage() {
   const photos = draft.files.map((file, i) => ({ key: String(i), name: file.name, file }))
   const images = freshPreview?.images ?? []
   const [waiting, setWaiting] = useState(false)
+  const client = useQueryClient()
+  const alertRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (failure.text) alertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [failure])
+  const price = async (s: Survey) => {
+    setWaiting(true)
+    try {
+      setQuote(await api<Quote>('/api/repairs/preview', { method: 'POST', body: JSON.stringify(s) }))
+    } catch {
+      setQuote(undefined)
+      setError('تعذر حساب التكلفة الآن. يمكنك المتابعة للمراجعة.')
+    } finally {
+      setWaiting(false)
+    }
+  }
+  // A fresh report starts in SYP; when the price list only has another currency, use that one instead.
+  const pricedCurrency = async (s: Survey): Promise<Survey> => {
+    try {
+      const catalog = await client.fetchQuery({
+        queryKey: ['repair-options'],
+        queryFn: () => api<Revision[]>('/api/repairs/catalog'),
+      })
+      const priced = [
+        ...new Set(catalog.flatMap(({ entry: e }) => (e.kind !== 'rule' && e.active ? [e.currency] : []))),
+      ]
+      if (priced.length && !priced.includes(s.currency)) {
+        const next = { ...s, currency: priced[0] }
+        setSurvey(next)
+        setNotice(`اختيرت عملة ${priced[0]} لأن أسعار المواد والأجور متاحة بها.`)
+        return next
+      }
+    } catch {
+      /* keep the chosen currency; the estimate explains what is missing */
+    }
+    return s
+  }
   const go = async (n: number) => {
     setNotice('')
     setError('')
@@ -159,15 +198,7 @@ export function NewReportPage() {
         )
     }
     if ((n === 5 && step <= 5) || (n === 6 && !quote)) {
-      setWaiting(true)
-      try {
-        setQuote(await api<Quote>('/api/repairs/preview', { method: 'POST', body: JSON.stringify(survey) }))
-      } catch {
-        setQuote(undefined)
-        setError('تعذر حساب التكلفة الآن. يمكنك المتابعة للمراجعة.')
-      } finally {
-        setWaiting(false)
-      }
+      await price(n === 5 && step < 5 && !quote ? await pricedCurrency(survey) : survey)
     }
     setStep(n)
     window.scrollTo(0, 0)
@@ -265,7 +296,11 @@ export function NewReportPage() {
           </div>
         )}
         {notice && <Notice>{notice}</Notice>}
-        {error ? <ErrorNote message={error} /> : null}
+        {error ? (
+          <div ref={alertRef} className="scroll-mt-24">
+            <ErrorNote message={error} />
+          </div>
+        ) : null}
 
         <div key={step} className="fade-in space-y-4">
           <SectionHeader title={meta.label} body={meta.body} />
@@ -418,7 +453,12 @@ export function NewReportPage() {
           )}
           {step === 5 && (
             <section className="surface flex flex-wrap items-end gap-3 p-5">
-              <div className="min-w-48 flex-1">{input(survey, edit, waiting)('currency', 'عملة التقدير', ['SYP', 'USD'])}</div>
+              <div className="min-w-48 flex-1">
+                {input(survey, (next) => {
+                  edit(next)
+                  void price(next)
+                }, waiting)('currency', 'عملة التقدير', ['SYP', 'USD'])}
+              </div>
               <Button variant="soft" disabled={waiting} onClick={() => go(5)}>
                 إعادة حساب
               </Button>

@@ -236,3 +236,17 @@ it('deduplicates explicitly shared work while keeping independent quantities', (
   s.rooms[1].damages[0].area = 6
   expect(calculate().total).toBeNull()
 })
+it('applies a wall rule to any wall but never to a non-wall element', () => {
+  const { d, calculate } = fixture()
+  d.element = 'الجدار الثالث'
+  expect(calculate().total).toBe('25.24')
+  d.element = 'السقف'
+  expect(calculate().total).toBeNull()
+})
+it('prefers a rule written for the exact wall over a general wall rule', () => {
+  const { d, rule, history, calculate } = fixture()
+  d.element = 'الجدار الثاني'
+  const exact = { ...rule, code: 'paint-2', element: 'الجدار الثاني' as const, lines: rule.lines.slice(2) }
+  history.push({ entry: exact, version: 1, actorId: 'u', createdAt: '2025-01-01' })
+  expect(calculate().total).toBe('16.00')
+})

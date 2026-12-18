@@ -317,12 +317,13 @@ function OwnerEditor({
       ) : null}
       <Field label="إضافة صور">
         <input
-          className={fieldClass}
+          className={`${fieldClass} file:me-3 file:rounded-lg file:border-0 file:bg-pine-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-pine`}
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
+            event.target.value = ''
             if (files.length) onFiles(files)
           }}
         />

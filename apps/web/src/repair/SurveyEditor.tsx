@@ -11,6 +11,8 @@ import {
   DamageLevel,
   damageLevelLabel,
   modes,
+  byElement,
+  DefectClass,
   type Room,
   type Damage,
   type Survey,
@@ -149,8 +151,19 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
         })}
       </div>
     )
+  const types = [
+    ...new Set([
+      ...DefectClass.map((x) => x.label),
+      ...(rules.data ?? []).flatMap((x) => (x.entry.kind === 'rule' ? [x.entry.type] : [])),
+    ]),
+  ]
   return (
     <div className="space-y-4">
+      <datalist id="damage-types">
+        {types.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
       {!s.rooms.length && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-10 text-center">
           <p className="font-semibold text-ink">لم تُضف غرفاً بعد</p>
@@ -246,7 +259,7 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                         roomChange({ ...r, [k]: v.count == null ? undefined : v }),
                       )
                       return (
-                        <div key={k} className="space-y-2">
+                        <div key={k} className="surface-muted grid gap-4 p-4 sm:col-span-2 sm:grid-cols-2">
                           <Field label={'عدد ' + label}>
                             <input
                               className={fieldClass}
@@ -382,17 +395,21 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                             : v.rule,
                       })
                     })
-                  const options = rules.data?.filter(
-                    (x, i, a) =>
-                      a.findIndex((y) => y.entry.code === x.entry.code) === i &&
-                      x.entry.active &&
-                      x.entry.kind === 'rule' &&
-                      x.entry.type === d.type &&
-                      x.entry.element === d.element &&
-                      x.entry.unit === m.unit &&
-                      (!d.level || x.entry.levels.includes(d.level)) &&
-                      (!x.entry.finish || x.entry.finish === s.finish),
-                  )
+                  const options =
+                    rules.data &&
+                    byElement(
+                      rules.data.filter(
+                        (x, i, a) =>
+                          a.findIndex((y) => y.entry.code === x.entry.code) === i &&
+                          x.entry.active &&
+                          x.entry.kind === 'rule' &&
+                          x.entry.type === d.type &&
+                          x.entry.unit === m.unit &&
+                          (!d.level || x.entry.levels.includes(d.level)) &&
+                          (!x.entry.finish || x.entry.finish === s.finish),
+                      ),
+                      d.element,
+                    )
                   return (
                     <div className="surface-muted space-y-4 p-4" key={d.id}>
                       <div className="flex items-center justify-between gap-2">
@@ -403,7 +420,21 @@ export function SurveyEditor({ s, set, step, photos, images, quote }: Props) {
                       </div>
                       <div className={grid}>
                         {edit('element', 'العنصر', elements)}
-                        {edit('type', 'نوع الضرر')}
+                        <Field label="نوع الضرر">
+                          <input
+                            className={fieldClass}
+                            list="damage-types"
+                            placeholder="اختر من القائمة أو اكتب"
+                            value={d.type}
+                            onChange={(e) =>
+                              change({
+                                ...d,
+                                type: e.target.value,
+                                rule: e.target.value === d.type ? d.rule : undefined,
+                              })
+                            }
+                          />
+                        </Field>
                         {edit('reference', 'رمز الموقع لتمييز ضررين متشابهين')}
                         {options?.some(
                           (x) => x.entry.kind === 'rule' && x.entry.lines.some((line) => line.shared),

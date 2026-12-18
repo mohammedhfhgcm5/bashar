@@ -118,8 +118,18 @@ export class RepairController {
       )
     const approved = estimates.find((e) => e.approvedAt)
     const rows = report.aidRecords.filter((a) => !org || a.organizationId === user.organizationId)
+    const ids = [...new Set(estimates.flatMap((e) => [e.actorId, e.approvedBy].filter((x): x is string => !!x)))]
+    const names = new Map(
+      (await this.db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } })).map(
+        (u) => [u.id, u.fullName],
+      ),
+    )
     return {
-      estimates,
+      estimates: estimates.map((e) => ({
+        ...e,
+        actorName: names.get(e.actorId),
+        approverName: e.approvedBy ? names.get(e.approvedBy) : undefined,
+      })),
       coverage:
         approved &&
         coverage(

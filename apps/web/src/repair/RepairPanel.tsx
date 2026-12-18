@@ -79,8 +79,11 @@ export function RepairPanel({ report, owner }: { report: ReportDetail; owner: bo
             </select>
           </Field>
           {user?.role === Role.SUPERVISOR && (
-            <p className="break-all text-sm">
-              المعدّ {current.actorId} · المعتمد {current.approvedBy ?? '—'}
+            <p className="text-sm text-muted">
+              أعدّه <span className="font-semibold text-ink">{current.actorName ?? 'مستخدم محذوف'}</span> · اعتمده{' '}
+              <span className="font-semibold text-ink">
+                {current.approvedBy ? (current.approverName ?? 'مستخدم محذوف') : '—'}
+              </span>
             </p>
           )}
           <PropertyFields s={current.survey} set={() => {}} disabled />

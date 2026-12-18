@@ -34,6 +34,14 @@ export const elements = [
   'التمديدات الصحية',
   'عنصر آخر',
 ] as const
+const walls: readonly string[] = elements.slice(0, 5)
+/** Rules written for one wall apply to every wall; an exact element match wins when one exists. */
+export function byElement<T extends { entry: object }>(list: T[], element: string): T[] {
+  const of = (x: T) => ('element' in x.entry ? String(x.entry.element) : '')
+  const exact = list.filter((x) => of(x) === element)
+  if (exact.length || !walls.includes(element)) return exact
+  return list.filter((x) => walls.includes(of(x)))
+}
 export const finishes = ['على الهيكل', 'اقتصادي', 'متوسط', 'جيد', 'فاخر', 'غير معروف'] as const
 export const units = ['م²', 'م', 'م³', 'قطعة'] as const
 export const materials = [...units, 'كغ', 'لتر', 'طن', 'كيس'] as const
@@ -350,9 +358,11 @@ export type Quote = {
 export type Estimate = {
   version: number
   actorId: string
+  actorName?: string
   createdAt: string
   reason: string
   approvedBy?: string
+  approverName?: string
   approvedAt?: string
   stale: boolean
   survey: Survey

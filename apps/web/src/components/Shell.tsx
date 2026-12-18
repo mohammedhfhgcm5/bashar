@@ -234,7 +234,7 @@ export function Shell() {
               aria-current={
                 (item.to === '/reports' ? pathname.startsWith('/reports') && pathname !== '/reports/new' : pathname.startsWith(item.to))
                   ? 'page'
-                  : undefined
+                  : 'false'
               }
               onClick={() => setOpen(false)}
             >

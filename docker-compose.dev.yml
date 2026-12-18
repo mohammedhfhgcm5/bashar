@@ -1,0 +1,22 @@
+# Local development database only. The deployed site (Render) uses its own DATABASE_URL.
+# Start:  npm run db:up      Stop: npm run db:down
+services:
+  db:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      POSTGRES_USER: damage
+      POSTGRES_PASSWORD: damage
+      POSTGRES_DB: damage
+    ports:
+      - "5433:5432"
+    volumes:
+      - devdb:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U damage -d damage"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  devdb:
