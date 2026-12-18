@@ -13,6 +13,8 @@ from docx.shared import Cm, Pt, RGBColor
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "اطروحة_مشروع_التخرج_منصة_توثيق_الأضرار.docx"
 SMOKE = ROOT / "tmp" / "ui-smoke"
+ML_S = ROOT / "ml" / "runs" / "peccd-yolov8s"
+ML_N = ROOT / "ml" / "runs" / "peccd-yolov8n"
 
 FIGURES = []  # (num, caption)
 TABLES = []  # (num, caption)
@@ -418,13 +420,21 @@ def build():
         doc,
         "بنينا النظام بهيكلية أحادية المستودع: واجهة React مع Vite وTailwind وLeaflet، وواجهة برمجية NestJS، "
         "وحزمة مشتركة للعقود وتجميع الكشف، وقاعدة PostgreSQL عبر Prisma. يعمل النموذج بصيغة ONNX داخل الخدمة "
-        "دون الاعتماد على Python في التشغيل اليومي. اعتمدنا ستة أصناف عيوب من مجموعة PECCD، وتجميع كشف الصور "
-        "المتعددة بقاعدة أشد عيب موثوق مع عتبة ثقة 0.35.",
+        "دون الاعتماد على Python في التشغيل اليومي. اعتمدنا ستة أصناف عيوب ثابتة من مجموعة PECCD، مع تجميع كشف "
+        "الصور المتعددة بقاعدة أشد عيب موثوق وعتبة ثقة 0.35.",
     )
     add_para(
         doc,
-        "الكلمات المفتاحية: توثيق الأضرار، YOLOv8، ONNX Runtime، نظم معلومات جغرافية، إدارة المساعدات، "
-        "صلاحيات الأدوار، React، NestJS.",
+        "طوّرنا نموذج الرؤية على مراحل: تدريب أولي على PECCD بـ YOLOv8n (mAP@0.5 ≈ 61.8٪)، ثم إثراء بيانات "
+        "التدريب من مصادر متعددة متوافقة عبر إعادة تعيين الأصناف دون تغيير مستويات الضرر في المنصة، فارتفع الحجم "
+        "إلى 16161 صورة وبلغ الأداء بعد الإثراء على YOLOv8n حوالي 67.3٪ mAP، ثم انتقلنا إلى YOLOv8s فحصلنا على "
+        "النتائج النهائية: mAP@0.5 ≈ 77.4٪ وPrecision ≈ 77.4٪ وRecall ≈ 72.0٪. وثّقنا مراحل التطوير والنتائج "
+        "والأشكال في الفصل الثالث، وواجهات الاستخدام في الفصل الرابع.",
+    )
+    add_para(
+        doc,
+        "الكلمات المفتاحية: توثيق الأضرار، YOLOv8، ONNX Runtime، PECCD، إثراء البيانات، نظم معلومات جغرافية، "
+        "إدارة المساعدات، صلاحيات الأدوار، React، NestJS.",
         bold=True,
     )
 
@@ -455,6 +465,7 @@ def build():
         ("3.2", "المتطلبات غير الوظيفية", "bm_s3_2", False),
         ("3.3", "توصيف النظام", "bm_s3_3", False),
         ("3.4", "النتائج المحققة", "bm_s3_4", False),
+        ("3.5", "تطوير نموذج الرؤية الحاسوبية ونتائج التدريب", "bm_s3_5", False),
         ("8", "الفصل الرابع — القسم العملي — واجهات الموقع", "bm_ch4", True),
         ("4.1", "نظرة عامة على الواجهات", "bm_s4_1", False),
         ("4.2", "واجهات دور المواطن", "bm_s4_2", False),
@@ -470,6 +481,14 @@ def build():
     add_index_table(doc, toc_rows)
 
     fig_index = [
+        ("3.1", "منحنيات التدريب والتحقق لنموذج YOLOv8s"),
+        ("3.2", "توزيع تسميات أصناف العيوب الستة في بيانات التدريب"),
+        ("3.3", "مصفوفة الالتباس المعيارية لنموذج YOLOv8s"),
+        ("3.4", "منحنى Precision–Recall للكشف حسب الصنف"),
+        ("3.5", "منحنى F1 للكشف حسب الصنف"),
+        ("3.6", "عينة تحقق: التسميات الحقيقية (Ground Truth)"),
+        ("3.7", "عينة تحقق: تنبؤات النموذج YOLOv8s"),
+        ("3.8", "عينة دفعة تدريب من مسار YOLOv8s"),
         ("4.1", "صفحة قائمة البلاغات من حساب المواطن"),
         ("4.2", "تفاصيل البلاغ مع اقتراح النموذج وصناديق الكشف على الصور"),
         ("4.3", "محرر المسودة مع الخريطة التفاعلية وإرسال البلاغ"),
@@ -486,13 +505,21 @@ def build():
         ("3.1", "الأدوار والصلاحيات الرئيسية"),
         ("3.2", "بنية جداول قاعدة البيانات"),
         ("3.3", "وحدات الـ API ونقاط النهاية"),
-        ("3.4", "النتائج الكمية المحققة"),
+        ("3.4", "النتائج الكمية المحققة للمنصة والنموذج"),
+        ("3.5", "مصادر بيانات التدريب وإعادة التعيين إلى أصناف PECCD"),
+        ("3.6", "نتائج الأداء عبر مراحل تطوير النموذج"),
+        ("3.7", "نتائج YOLOv8s النهائية حسب كل صنف"),
         ("4.1", "ربط لقطات الواجهة بالأدوار والمسارات"),
     ]
 
     page_break(doc)
     add_heading_rtl(doc, "فهرس الأشكال", 1, bookmark="bm_fig_index")
-    add_para(doc, "قائمة الأشكال الواردة في الفصل الرابع مع أرقام صفحاتها.", size=12, justify=False)
+    add_para(
+        doc,
+        "قائمة الأشكال الواردة في الفصلين الثالث (نتائج الرؤية) والرابع (واجهات الموقع) مع أرقام صفحاتها.",
+        size=12,
+        justify=False,
+    )
     fig_rows = [
         (f"شكل {num}", cap, "bm_fig_" + num.replace(".", "_"), True)
         for num, cap in fig_index
@@ -789,10 +816,10 @@ def build():
     add_heading_rtl(doc, "2.4.1  YOLOv8 (Ultralytics)", 3)
     add_para(
         doc,
-        "YOLOv8 عائلة كاشفات أجسام تعالج الصورة في مرور أمامي واحد وتعيد صنفاً ومستطيلاً محيطاً وثقة. درّبنا النسخة "
-        "الصغيرة YOLOv8n عبر Ultralytics على تقسيم PECCD (حوالي عشرات الحقب مع early stopping)، لأن هدفنا فرز ميداني "
-        "على خادم بلا بطاقة رسوم مخصّصة للاستدلال لا بناء نموذج بحثي ضخم. الأصناف الستة: شق عميق، شق بسيط، شق متفرع، "
-        "تقشر خرسانة، تفتت سطحي، وثقوب — ولكل صنف شدة مرتبطة في المنتج (من منخفض إلى حرج).",
+        "YOLOv8 عائلة كاشفات أجسام تعالج الصورة في مرور أمامي واحد وتعيد صنفاً ومستطيلاً محيطاً وثقة. درّبنا أولاً "
+        "النسخة الصغيرة YOLOv8n عبر Ultralytics، ثم جرّبنا YOLOv8s لرفع القدرة التمثيلية مع الإبقاء على الاستدلال "
+        "اليومي عبر ONNX على الخادم. الأصناف الستة ثابتة: شق عميق، شق بسيط، شق متفرع، تقشر خرسانة، تفتت سطحي، وثقوب — "
+        "ولكل صنف شدة مرتبطة في المنتج (من منخفض إلى حرج).",
     )
 
     add_heading_rtl(doc, "2.4.2  ONNX Runtime", 3)
@@ -803,12 +830,18 @@ def build():
         "FAILED — دون إسقاط بقية الـ API. اسم النموذج المخزَّن مع التقييم: yolov8n-peccd.",
     )
 
-    add_heading_rtl(doc, "2.4.3  مجموعة بيانات PECCD", 3)
+    add_heading_rtl(doc, "2.4.3  مجموعة بيانات PECCD وإثراء التدريب", 3)
     add_para(
         doc,
         "PECCD مجموعة بيانات عيوب خرسانة ظاهرة (Mayya وآخرون، Mendeley Data، 2025). اعتمدنا ترتيب أصنافها كما هو "
-        "مثبّت في الحزمة المشتركة. المنصة لا تدّعي أن النموذج يغطي الحريق أو الانهيار الكامل أو العيوب غير المرئية؛ "
-        "هي أداة فرز للعيوب الظاهرة ضمن هذه الأصناف فقط.",
+        "مثبّت في الحزمة المشتركة. بدأنا بتدريب على PECCD وحدها (حوالي 1123 صورة بعد التقسيم) فحصلنا تقريباً على "
+        "mAP@0.5 ≈ 61.8٪ وPrecision ≈ 71.0٪ وRecall ≈ 56.8٪ باستخدام YOLOv8n. لتحسين الأصناف الضعيفة أثرينا التدريب "
+        "ببيانات خارجية متوافقة فقط عبر إعادة تعيين (remap) دون تغيير أصناف المنصة أو مستويات الضرر: DamSegment، "
+        "Building Surface Defects، Honeycomb، Prova، Lexo Concrete Defects، Structural Defects، وCICS. بعد التحضير "
+        "بلغ التقسيم حوالي 12929 تدريب / 1616 تحقق / 1616 اختبار (المجموع 16161 صورة). بعد الإثراء حقق YOLOv8n "
+        "mAP@0.5 ≈ 67.3٪، ثم اعتمدنا YOLOv8s كنموذج نهائي وبلغ mAP@0.5 ≈ 77.4٪ وPrecision ≈ 77.4٪ وRecall ≈ 72.0٪. "
+        "المنصة لا تدّعي أن النموذج يغطي الحريق أو الانهيار الكامل أو العيوب غير المرئية؛ هي أداة فرز للعيوب الظاهرة "
+        "ضمن هذه الأصناف فقط. التفاصيل والأشكال والجداول الكاملة موثّقة في القسم 3.5 من هذا الفصل.",
     )
 
     add_heading_rtl(doc, "2.4.4  قاعدة تجميع الضرر", 3)
@@ -964,17 +997,215 @@ def build():
             ["جداول قاعدة البيانات", "10 كيانات بعلاقات Prisma"],
             ["صفحات الواجهة الموثّقة بلقطات", "9 لقطات تغطي المواطن والمشرف والمنظمة"],
             ["الأدوار", "مواطن، مقيم، مشرف، منظمة"],
-            ["أصناف الرؤية", "6 أصناف PECCD مع تجميع متعدد الصور"],
+            ["أصناف الرؤية", "6 أصناف PECCD ثابتة مع تجميع متعدد الصور"],
+            ["بيانات التدريب بعد الإثراء", "16161 صورة (12929 تدريب / 1616 تحقق / 1616 اختبار)"],
+            ["النموذج النهائي المعتمد", "YOLOv8s → تصدير ONNX للمنصة"],
+            ["أداء YOLOv8s النهائي", "mAP@0.5 ≈ 77.4٪ · Precision ≈ 77.4٪ · Recall ≈ 72.0٪"],
             ["المصادقة", "JWT + bcryptjs + RefreshSession + RBAC"],
         ],
-        "النتائج الكمية المحققة",
+        "النتائج الكمية المحققة للمنصة والنموذج",
         "3.4",
+    )
+
+    # ---------- 3.5 Vision training narrative + figures ----------
+    add_heading_rtl(doc, "3.5  تطوير نموذج الرؤية الحاسوبية ونتائج التدريب", 2, bookmark="bm_s3_5")
+    add_para(
+        doc,
+        "نقدّم في هذا القسم المسار التجريبي الكامل لتطوير كاشف الأضرار: من البيانات الأساسية، مرورًا بإثراء "
+        "المصادر الخارجية، وصولًا إلى النموذج النهائي YOLOv8s ونتائج التحقق مع الأشكال التوضيحية. طوال المراحل "
+        "حافظنا على ستة أصناف PECCD وعلى مستويات الضرر في المنصة دون تغيير؛ أي بيانات خارجية دخلت التدريب عبر "
+        "إعادة تعيين (remap) للأصناف المتوافقة فقط، والقرار النهائي في المنصة بقي بيد المشرف.",
+    )
+
+    add_heading_rtl(doc, "3.5.1  مراحل تطوير النموذج", 3)
+    add_para(
+        doc,
+        "مرّ التطوير بأربع مراحل متتابعة. المرحلة الأولى: تدريب أولي على مجموعة PECCD وحدها بنموذج YOLOv8n "
+        "لقياس خط الأساس. المرحلة الثانية: إثراء بيانات التدريب من مصادر عامة متخصصة بعيوب الخرسانة والواجهات "
+        "مع فلترة الأصناف غير المتوافقة. المرحلة الثالثة: إعادة التدريب على البيانات المدمجة بـ YOLOv8n وقياس "
+        "أثر الإثراء. المرحلة الرابعة: الانتقال إلى YOLOv8s (سعة تمثيلية أعلى) على نفس البيانات الموسّعة لمدة "
+        "40 حقبة، ثم تصدير أفضل الأوزان إلى ONNX لدمجها في NestJS.",
+    )
+
+    add_heading_rtl(doc, "3.5.2  مصادر البيانات وإعادة التعيين", 3)
+    add_para(
+        doc,
+        "بدأنا بـ PECCD (Mayya وآخرون) كمرجع تعريفي للأصناف الستة. ثم دمجنا مصادر إضافية عبر سكربت استيراد "
+        "يولّد عيّنات بصيغة YOLO متوافقة مع ترتيب أصنافنا، مع حدود كمية لمنع طغيان صنف واحد (خصوصًا الشقوق العامة). "
+        "مجموعة CICS كانت تصنيفًا للمجلدات فحوّلناها إلى صناديق كشف ضعيفة (مربع شبه مركزي) لخدمة الشق المتفرع "
+        "والبسيط. الجدول التالي يلخّص المصادر وما أُبقي منها:",
+    )
+    add_table(
+        doc,
+        ["المصدر", "الدور في المشروع", "التعيين إلى أصنافنا"],
+        [
+            ["PECCD", "البيانات الأساسية والتعريف الرسمي للأصناف", "الأصناف الستة كما هي"],
+            ["DamSegment", "إثراء التقشر", "spalling → 3"],
+            ["Building Surface Defects", "إثراء التقشر على واجهات مباني", "spalling → 3"],
+            ["Honeycomb (Roboflow)", "إثراء الثقوب/التجاويف", "honeycomb → holes (5)"],
+            ["Prova (Roboflow)", "إثراء scaling وspalling وholes وجزء من الشقوق", "إلى 4 / 3 / 5 / 1"],
+            ["Lexo Concrete Defects", "تعزيز scaling وspalling", "Scaling→4 ، Spalling→3"],
+            ["Structural Defects", "تعزيز scaling وspalling وvespaio", "إلى 4 / 3 / 5 (+ شق محدود→1)"],
+            ["CICS", "تعزيز multi_branched وsimple_crack", "مجلدات التصنيف → صناديق ضعيفة (2 و 1)"],
+        ],
+        "مصادر بيانات التدريب وإعادة التعيين إلى أصناف PECCD",
+        "3.5",
+    )
+    add_para(
+        doc,
+        "بعد التحضير النهائي بلغ التقسيم: 12929 صورة تدريب، 1616 تحقق، و1616 اختبار (المجموع 16161). "
+        "هذا التوسع هدف إلى معالجة ضعف الأصناف قليلة العينات دون إدخال أصناف جديدة إلى طبقة أعمال المنصة.",
+    )
+
+    add_heading_rtl(doc, "3.5.3  نتائج الأداء عبر المراحل", 3)
+    add_para(
+        doc,
+        "يلخّص الجدول التالي تطوّر المقاييس الكلية (mAP@0.5 وPrecision وRecall) عبر التجارب الرئيسية. "
+        "يُلاحظ أن الإثراء رفع الاستدعاء (Recall) وقدرة التغطية، وأن الانتقال إلى YOLOv8s حقّق أكبر قفزة "
+        "إجمالية على البيانات الموسّعة.",
+    )
+    add_table(
+        doc,
+        ["المرحلة", "النموذج", "حجم البيانات (تقريبي)", "mAP@0.5", "Precision", "Recall"],
+        [
+            ["1) أساس PECCD", "YOLOv8n", "~1123 صورة", "61.8٪", "71.0٪", "56.8٪"],
+            ["2–3) بعد الإثراء", "YOLOv8n", "~7k–8k ثم توسّع", "67.3٪", "67.9٪", "66.3٪"],
+            ["4) النموذج النهائي", "YOLOv8s", "16161 صورة", "77.4٪", "77.4٪", "72.0٪"],
+        ],
+        "نتائج الأداء عبر مراحل تطوير النموذج",
+        "3.6",
+    )
+    add_para(
+        doc,
+        "على مستوى الأصناف في التجربة النهائية (YOLOv8s / best.pt) تحسّنت بقوة أصناف كانت ضعيفة سابقًا مثل "
+        "الشق المتفرع والتفتت السطحي، مع بقاء الشق العميق الأصعب نسبيًا لقلة مصادر مطابقة حرفيًا لتعريفه:",
+    )
+    add_table(
+        doc,
+        ["الصنف", "Precision", "Recall", "mAP@0.5"],
+        [
+            ["deep_crack (شق عميق)", "58.3٪", "57.8٪", "55.6٪"],
+            ["simple_crack (شق بسيط)", "60.5٪", "46.5٪", "56.7٪"],
+            ["multi_branched_crack (شق متفرع)", "84.1٪", "81.6٪", "88.8٪"],
+            ["spalling (تقشر)", "85.1٪", "78.6٪", "86.9٪"],
+            ["scaling (تفتت سطحي)", "82.8٪", "80.7٪", "84.6٪"],
+            ["holes (ثقوب)", "93.6٪", "86.9٪", "91.7٪"],
+            ["الكل", "77.4٪", "72.0٪", "77.4٪"],
+        ],
+        "نتائج YOLOv8s النهائية حسب كل صنف",
+        "3.7",
+    )
+
+    add_heading_rtl(doc, "3.5.4  أشكال نتائج التدريب (YOLOv8s)", 3)
+    add_para(
+        doc,
+        "الأشكال التالية مأخوذة من مجلد تشغيل التدريب ml/runs/peccd-yolov8s بعد اكتمال 40 حقبة على العتاد المحلي "
+        "(RTX 3050). نعرض لكل شكل ماذا يمثّل وكيف يُقرأ في سياق تقييم النموذج.",
     )
 
     add_para(
         doc,
-        "خلاصة الفصل: حلّلنا المتطلبات الوظيفية وغير الوظيفية، ووصفنا الأدوار وقاعدة البيانات والـ API، "
-        "ولخّصنا النتائج التي تعكس اكتمال المنصة في نطاق مشروع التخرج.",
+        "الشكل 3.1 يجمع منحنيات الخسارة ومقاييس التحقق عبر الحقب. انخفاض خسائر الصندوق والتصنيف وتذبذب/تحسّن "
+        "mAP يوضح أن التدريب استقر مع استمرار تحسّن طفيف قرب النهاية، وهو ما يبرّر اختيار أفضل نقطة تحقق (best.pt).",
+    )
+    add_figure(
+        doc,
+        ML_S / "results.png",
+        "3.1",
+        "منحنيات التدريب والتحقق لنموذج YOLOv8s (خسارة ومقاييس mAP/Precision/Recall)",
+        width_cm=15.0,
+    )
+
+    add_para(
+        doc,
+        "الشكل 3.2 يعرض توزيع التسميات المكانية والأصناف داخل بيانات التدريب بعد الدمج. يساعد على فهم توازن "
+        "الأصناف ومواقع الصناديق، ويفسّر جزئيًا تفاوت الأداء بين صنف غني بالعينات وآخر أقل تمثيلًا.",
+    )
+    add_figure(
+        doc,
+        ML_S / "labels.jpg",
+        "3.2",
+        "توزيع تسميات أصناف العيوب الستة في بيانات التدريب المدمجة",
+    )
+
+    add_para(
+        doc,
+        "الشكل 3.3 مصفوفة التباس معيارية: الصفوف تمثل الحقيقة والأعمدة تمثل تنبؤ النموذج. القيم القريبة من "
+        "القطر الرئيسي تعني تمييزًا جيدًا للصنف؛ أما الخلط بين أصناف الشقوق فيظهر كقيم خارج القطر، وهو متوقع "
+        "بصريًا بسبب تشابه بعض أنماط التشقق.",
+    )
+    add_figure(
+        doc,
+        ML_S / "confusion_matrix_normalized.png",
+        "3.3",
+        "مصفوفة الالتباس المعيارية لنموذج YOLOv8s على مجموعة التحقق",
+    )
+
+    add_para(
+        doc,
+        "الشكل 3.4 منحنى Precision–Recall لكل صنف. المساحة تحت المنحنى ترتبط بـ mAP؛ الأصناف ذات المنحنى الأعلى "
+        "(مثل الثقوب والتقشر والشق المتفرع في تجربتنا) تدل على توازن أفضل بين دقة الكشف والاستدعاء.",
+    )
+    add_figure(
+        doc,
+        ML_S / "BoxPR_curve.png",
+        "3.4",
+        "منحنى Precision–Recall للكشف حسب الصنف (YOLOv8s)",
+    )
+
+    add_para(
+        doc,
+        "الشكل 3.5 يوضح منحنى F1 عبر عتبات الثقة. يفيد لاختيار عتبة تشغيل ميدانية لاحقًا؛ في المنصة اعتمدنا "
+        "عتبة تجميع 0.35 داخل قاعدة الأعمال مع إبقاء الاعتماد البشري.",
+    )
+    add_figure(
+        doc,
+        ML_S / "BoxF1_curve.png",
+        "3.5",
+        "منحنى F1 للكشف حسب الصنف عبر عتبات الثقة",
+    )
+
+    add_para(
+        doc,
+        "الشكلان 3.6 و3.7 يقارنان بصريًا بين التسميات الحقيقية وتنبؤات النموذج على دفعة من صور التحقق. "
+        "هذه المقارنة النوعية تكمل الأرقام: نرى مدى تطابق الصناديق والأصناف في مشاهد واقعية متعددة العيوب.",
+    )
+    add_figure(
+        doc,
+        ML_S / "val_batch0_labels.jpg",
+        "3.6",
+        "عينة من مجموعة التحقق: التسميات الحقيقية (Ground Truth)",
+    )
+    add_figure(
+        doc,
+        ML_S / "val_batch0_pred.jpg",
+        "3.7",
+        "عينة من مجموعة التحقق: تنبؤات نموذج YOLOv8s",
+    )
+
+    add_para(
+        doc,
+        "الشكل 3.8 عيّنة من دفعات التدريب (مع تعزيزات Ultralytics مثل الفسيفساء). يوضح تنوع المشاهد والأصناف "
+        "التي يتعلّم منها النموذج أثناء التحسين.",
+    )
+    add_figure(
+        doc,
+        ML_S / "train_batch0.jpg",
+        "3.8",
+        "عينة دفعة تدريب من مسار YOLOv8s مع تعزيزات البيانات",
+    )
+
+    add_para(
+        doc,
+        "بعد اختيار best.pt صدّرنا النموذج إلى ONNX وثبتناه في مسار المنصة ml/weights/peccd-yolov8n.onnx "
+        "ليُحمَّل عبر ONNX Runtime داخل NestJS. بذلك اكتمل مسار «تدريب Python → استدلال Node» دون تغيير عقود "
+        "الأصناف أو مستويات الضرر في الواجهة.",
+    )
+
+    add_para(
+        doc,
+        "خلاصة الفصل: حلّلنا المتطلبات ووصفنا الأدوار والبيانات والـ API، ثم وثّقنا مسار تطوير نموذج الرؤية "
+        "عبر مراحل واضحة وبيانات متعددة ونتائج رقمية وبصرية، مع اعتماد YOLOv8s كنتيجة نهائية للدمج في المنصة.",
         bold=True,
     )
 
@@ -1234,6 +1465,14 @@ def build():
         "14. Docker Documentation — https://docs.docker.com",
         "15. React Router Documentation — https://reactrouter.com",
         "16. Jest Documentation — https://jestjs.io",
+        "17. DamSegment dataset — Mendeley Data — https://data.mendeley.com/datasets/z5z6gtt5t4/1",
+        "18. Honeycomb defect detection — Roboflow Universe — https://universe.roboflow.com/constructiondataset-fbeis/honeycomb_defect_detection-krm6t",
+        "19. Prova concrete defects — Roboflow Universe — https://universe.roboflow.com/farhanjhv-chv4t/prova-ewxck-dztea",
+        "20. Lexo Concrete defect detection — Roboflow Universe — https://universe.roboflow.com/lexo-qpwz7/concrete-defect-detection-zuym8-u3uvi",
+        "21. Structural Defects — Roboflow Universe — https://universe.roboflow.com/project-ida/structural-defects-cmies",
+        "22. Cracks In Concrete Structures (CICS) dataset",
+        "23. Building Surface Defect Detection dataset (local Building Surface / Hugging Face lineage)",
+        "24. Mayya et al., PECCD — https://doi.org/10.17632/w7549ryvx2.1",
     ]
     for r in refs:
         add_para(doc, r, size=13, space_after=6, justify=False)
@@ -1260,17 +1499,20 @@ def build():
     add_para(
         doc,
         "We built the system as a monorepo: a React client with Vite, Tailwind CSS, and Leaflet; a NestJS API; a shared "
-        "package for contracts and detection aggregation; and PostgreSQL accessed through Prisma. Six PECCD defect classes "
-        "drive the vision pipeline. Multi-image findings are reduced by a highest-severity rule with a confidence floor "
-        "of 0.35 and an approximate box-coverage ratio. Chapter 4 documents the real UI with nine numbered screenshots "
-        "covering the citizen, supervisor, and organization workflows.",
+        "package for contracts and detection aggregation; and PostgreSQL accessed through Prisma. Six fixed PECCD defect "
+        "classes drive the vision pipeline. We improved the detector in stages: a PECCD-only YOLOv8n baseline "
+        "(mAP@0.5 ≈ 61.8%), dataset enrichment from multiple public sources via class remapping without changing "
+        "platform damage levels (expanded to 16,161 images; YOLOv8n mAP@0.5 ≈ 67.3%), and a final YOLOv8s model "
+        "(mAP@0.5 ≈ 77.4%, Precision ≈ 77.4%, Recall ≈ 72.0%). Chapter 3 documents the training stages, datasets, "
+        "metrics, and result figures; Chapter 4 documents the UI with nine screenshots for citizen, supervisor, and "
+        "organization workflows.",
         size=13,
         english=True,
     )
     add_para(
         doc,
-        "Keywords: damage documentation, YOLOv8, ONNX Runtime, GIS, aid distribution, role-based access control, "
-        "React, NestJS.",
+        "Keywords: damage documentation, YOLOv8, ONNX Runtime, PECCD, dataset enrichment, GIS, aid distribution, "
+        "role-based access control, React, NestJS.",
         size=13,
         bold=True,
         english=True,

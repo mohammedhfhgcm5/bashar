@@ -1,4 +1,4 @@
-"""Train YOLOv8n on the prepared PECCD split and export ONNX for the Node API.
+"""Train YOLOv8s on the prepared PECCD split and export ONNX for the Node API.
 
 Tuned for RTX 3050 6GB + Ryzen 5 + 16GB RAM.
 Training stays in Python; the API loads ml/weights/peccd-yolov8n.onnx.
@@ -13,9 +13,10 @@ from ultralytics import YOLO
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "ml" / "datasets" / "peccd" / "data.yaml"
 RUNS = ROOT / "ml" / "runs"
-RUN_DIR = RUNS / "peccd-yolov8n"
+RUN_DIR = RUNS / "peccd-yolov8s"
 LAST = RUN_DIR / "weights" / "last.pt"
 BEST = RUN_DIR / "weights" / "best.pt"
+# Keep API path stable (vision service expects this filename).
 WEIGHTS = ROOT / "ml" / "weights" / "peccd-yolov8n.onnx"
 
 
@@ -26,30 +27,28 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.backends.cudnn.benchmark = True
 
-    # Continue from last checkpoint if present; otherwise start from yolov8n.
-    resume = LAST.exists()
-    model = YOLO(str(LAST) if resume else "yolov8n.pt")
+    # Fresh 40-epoch run from yolov8s (or last.pt only if training was interrupted mid-run).
+    interrupted = LAST.exists() and not BEST.exists()
+    resume = interrupted
+    model = YOLO(str(LAST) if resume else "yolov8s.pt")
 
     model.train(
         data=str(DATA),
         epochs=40,
         imgsz=640,
-        # 32 fit ~3.9GB on RTX 3050 6GB with yolov8n + AMP. Safer than auto.
-        batch=32,
+        # 16 is safer than 32 on RTX 3050 6GB with yolov8s + AMP.
+        batch=16,
         device=0 if torch.cuda.is_available() else "cpu",
-        # 2 is enough once cache=ram is warm; fewer Windows spawn issues than 4–8.
         workers=2,
-        # ~900 images at 640 fit in ~1GB RAM — fine with 16GB system RAM.
         cache="ram",
         amp=True,
-        # Slightly fewer mosaic-heavy epochs near the end → faster + stabler.
         close_mosaic=10,
         project=str(RUNS),
-        name="peccd-yolov8n",
+        name="peccd-yolov8s",
         exist_ok=True,
-        patience=10,
+        patience=20,
         resume=resume,
-        plots=False,
+        plots=True,
         verbose=True,
     )
 

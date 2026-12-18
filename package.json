@@ -11,6 +11,8 @@
     "test": "npm run test -w @damage/api",
     "db:migrate": "npm run prisma:migrate -w @damage/api",
     "db:seed": "npm run prisma:seed -w @damage/api",
+    "vision:import-spalling": "node ml/import-external-spalling.js",
+    "vision:import-external": "node ml/import-external.js",
     "vision:prepare": "node ml/prepare-dataset.js",
     "vision:train": "python ml/train.py"
   },
