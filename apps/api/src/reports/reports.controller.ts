@@ -46,7 +46,7 @@ export class ReportsController {
     @Body() body: Record<string, string>,
     @UploadedFiles() files: UploadedImage[] = [],
   ) {
-    return this.reports.create(user, parseOrThrow(reportFieldsSchema, body), files ?? [])
+    return this.reports.create(user, parseOrThrow(reportFieldsSchema, body), files ?? [],body.survey)
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

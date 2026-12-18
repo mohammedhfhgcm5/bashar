@@ -47,7 +47,12 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
   return (text ? JSON.parse(text) : undefined) as T
 }
 
-export async function refreshSession() {
+let refreshing: ReturnType<typeof loadSession> | undefined
+export function refreshSession() {
+  return refreshing ??= loadSession().finally(() => { refreshing = undefined })
+}
+
+async function loadSession() {
   const response = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' })
   if (!response.ok) {
     setAccessToken(null)
@@ -180,6 +185,7 @@ export const reportsApi = {
       confidence: number | null
       coverageRatio: number | null
       summary: string
+      images: DamageSuggestion['images']
       totals: DamageSuggestion['totals']
     }>('/api/reports/preview', { method: 'POST', body }),
 }

@@ -12,6 +12,10 @@ export const Role = {
 export type Role = (typeof Role)[keyof typeof Role]
 
 export const PropertyType = {
+  WAREHOUSE: 'WAREHOUSE',
+  OFFICE: 'OFFICE',
+  ARAB_HOUSE: 'ARAB_HOUSE',
+  VILLA: 'VILLA',
   HOUSE: 'HOUSE',
   APARTMENT: 'APARTMENT',
   BUILDING: 'BUILDING',
@@ -65,10 +69,14 @@ export const roleLabel: Record<Role, string> = {
 }
 
 export const propertyTypeLabel: Record<PropertyType, string> = {
-  HOUSE: 'منزل',
+  VILLA: 'فيلا',
+  ARAB_HOUSE: 'منزل عربي',
+  OFFICE: 'مكتب',
+  WAREHOUSE: 'مستودع',
+  HOUSE: 'منزل مستقل',
   APARTMENT: 'شقة',
-  BUILDING: 'مبنى',
-  COMMERCIAL: 'تجاري',
+  BUILDING: 'بناء كامل',
+  COMMERCIAL: 'محل تجاري',
   OTHER: 'أخرى',
 }
 
@@ -110,6 +118,10 @@ const damageLevelSchema = z.enum([
 ])
 
 const propertyTypeSchema = z.enum([
+  PropertyType.VILLA,
+  PropertyType.ARAB_HOUSE,
+  PropertyType.OFFICE,
+  PropertyType.WAREHOUSE,
   PropertyType.HOUSE,
   PropertyType.APARTMENT,
   PropertyType.BUILDING,
@@ -306,3 +318,5 @@ export {
   type VisionDetectionView,
   type VisionTotal,
 } from './defects'
+
+export * from './repair'

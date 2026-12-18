@@ -173,6 +173,7 @@ export function Shell() {
   if (user.role === Role.SUPERVISOR || user.role === Role.ORGANIZATION) items.push({ to: '/stats', label: 'الإحصاء' })
   if (user.role === Role.ORGANIZATION || user.role === Role.SUPERVISOR) items.push({ to: '/aid', label: 'المساعدات' })
   if (user.role === Role.SUPERVISOR) {
+    items.push({ to: '/admin/repairs', label: 'المواد والأسعار' })
     items.push({ to: '/admin/users', label: 'المستخدمون' }, { to: '/admin/organizations', label: 'المنظمات' })
   }
 

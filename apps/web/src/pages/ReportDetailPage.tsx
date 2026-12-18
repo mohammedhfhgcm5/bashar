@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import {ReportImage} from '../components/ReportImage'
+import {RepairPanel} from '../repair/RepairPanel'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -13,91 +15,11 @@ import {
   damageLevelLabel,
   propertyTypeLabel,
   reviewActionLabel,
-  type VisionDetectionView,
 } from '@damage/shared'
-import { apiBlob, reportsApi, type ReportDetail } from '../api'
+import { reportsApi, type ReportDetail } from '../api'
 import { useAuth } from '../auth'
 import { MapCanvas } from '../components/MapCanvas'
 import { Button, DamageBadge, ErrorNote, Field, PageTitle, StatusBadge, fieldClass } from '../components/ui'
-
-const levelStroke: Record<DamageLevel, string> = {
-  LOW: '#2f6f4e',
-  MEDIUM: '#a16207',
-  HIGH: '#c2410c',
-  CRITICAL: '#9f1239',
-}
-
-function ReportImage({
-  url,
-  name,
-  detections,
-}: {
-  url: string
-  name: string
-  detections: VisionDetectionView[]
-}) {
-  const [src, setSrc] = useState('')
-  useEffect(() => {
-    let active = true
-    let objectUrl = ''
-    apiBlob(url)
-      .then((blob) => {
-        if (!active) return
-        objectUrl = URL.createObjectURL(blob)
-        setSrc(objectUrl)
-      })
-      .catch(() => {
-        if (active) setSrc('')
-      })
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [url])
-  if (!src) return <div className="h-48 animate-pulse rounded-xl bg-[#efe6d6]" />
-  return (
-    <div className="relative overflow-hidden rounded-xl bg-[#1a1a1a]">
-      <img src={src} alt={name} className="h-48 w-full object-cover" />
-      {detections.length > 0 ? (
-        <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
-          {detections.map((detection, index) => {
-            const [x, y, w, h] = detection.box
-            const stroke = levelStroke[detection.level]
-            return (
-              <g key={`${detection.classId}-${index}`}>
-                <rect
-                  x={x}
-                  y={y}
-                  width={w}
-                  height={h}
-                  fill={`${stroke}33`}
-                  stroke={stroke}
-                  strokeWidth={0.008}
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
-            )
-          })}
-        </svg>
-      ) : null}
-      {detections.length > 0 ? (
-        <ul className="absolute bottom-2 right-2 left-2 flex flex-wrap gap-1">
-          {detections.slice(0, 4).map((detection, index) => (
-            <li
-              key={`${detection.label}-${index}`}
-              className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm"
-            >
-              {detection.label} · {Math.round(detection.confidence * 100)}٪
-            </li>
-          ))}
-          {detections.length > 4 ? (
-            <li className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] text-white">+{detections.length - 4}</li>
-          ) : null}
-        </ul>
-      ) : null}
-    </div>
-  )
-}
 
 export function ReportDetailPage() {
   const { id = '' } = useParams()
@@ -149,6 +71,7 @@ export function ReportDetailPage() {
     onError: (reason) => setError(reason instanceof Error ? reason.message : 'تعذر رفع الصور'),
   })
   const removeImage = useMutation({
+    onError: (reason) => setError(reason.message),
     mutationFn: (imageId: string) => reportsApi.removeImage(id, imageId),
     onSuccess: () => client.invalidateQueries({ queryKey: ['report', id] }),
   })
@@ -247,6 +170,7 @@ export function ReportDetailPage() {
           }}
         />
       ) : null}
+      <RepairPanel report={report} owner={ownerEdit} />
       {report.reviewLogs.length > 0 ? (
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">سجل المراجعة</h2>
@@ -314,7 +238,7 @@ function AssessmentPanel({
       <div className="flex flex-wrap gap-4 text-sm text-[#5e574e]">
         {assessment?.confidence != null ? <p>الثقة {Math.round(assessment.confidence * 100)}٪</p> : null}
         {assessment?.coverageRatio != null ? (
-          <p>تغطية العيوب {Math.round(assessment.coverageRatio * 100)}٪</p>
+          <p>تغطية التحديدات في الصور {Math.round(assessment.coverageRatio * 100)}٪ • لا تمثل مساحة الضرر بالمتر</p>
         ) : null}
       </div>
       {assessment && assessment.totals.length > 0 ? (
@@ -453,6 +377,7 @@ function SupervisorReview({
         <Button type="button" disabled={pending} onClick={() => onAction(ReviewAction.APPROVE, damageLevel, description)}>اعتماد</Button>
         <Button type="button" variant="brass" disabled={pending} onClick={() => onAction(ReviewAction.EDIT, damageLevel, description)}>حفظ التعديل</Button>
         <Button type="button" variant="danger" disabled={pending} onClick={() => onAction(ReviewAction.REJECT, damageLevel, description)}>رفض</Button>
+        <Button type="button" variant="ghost" disabled={pending||note.trim().length<3} onClick={()=>{if(confirm('إرجاع البلاغ للتعديل بحالة مرفوض مع الملاحظة؟'))onAction(ReviewAction.REJECT,damageLevel,description)}}>طلب استكمال وإرجاع للتعديل</Button>
       </div>
     </section>
   )

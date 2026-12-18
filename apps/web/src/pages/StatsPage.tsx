@@ -31,6 +31,7 @@ const statusColor: Record<ReportStatus, string> = {
 }
 
 const propertyColor: Record<PropertyType, string> = {
+  VILLA: '#2f6f4e', ARAB_HOUSE:'#86652c', OFFICE:'#3d5a80', WAREHOUSE:'#754c72',
   HOUSE: '#27306b',
   APARTMENT: '#5c6494',
   BUILDING: '#9a7433',

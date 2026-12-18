@@ -1,3 +1,4 @@
+import {Catalog} from './repair/Catalog'
 import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Role } from '@damage/shared'
@@ -67,6 +68,7 @@ export default function App() {
             </RoleGate>
           }
         />
+        <Route path="/admin/repairs" element={<RoleGate roles={[Role.SUPERVISOR]}><Catalog /></RoleGate>} />
         <Route
           path="/admin/users"
           element={

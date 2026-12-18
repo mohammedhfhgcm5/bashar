@@ -1,9 +1,8 @@
-import {
-  BadRequestException,
-  HttpException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common'
+import { CostService } from '../repair/cost.service'
+import { checkSurvey, verifyDetections, revisions } from '../repair/survey'
+import { type Survey, surveySchema, linkPhotos } from '@damage/shared'
+import { parseOrThrow } from '../common/parse'
+import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import {
@@ -65,9 +64,28 @@ export class ReportsService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly vision: VisionService,
+    private readonly costs: CostService,
   ) {}
 
-  async create(user: AuthUser, fields: ReportFields, files: UploadedImage[]) {
+  async create(user: AuthUser, fields: ReportFields, files: UploadedImage[], raw?: string) {
+    const ids = files.map(() => randomUUID())
+    let survey: Survey | undefined
+    if (raw) {
+      let data: unknown
+      try {
+        data = JSON.parse(raw)
+      } catch {
+        throw new BadRequestException('تعذر قراءة الغرف')
+      }
+      const input = parseOrThrow(surveySchema, data)
+      checkSurvey(
+        input,
+        ids.map((_, i) => String(i)),
+      )
+      if (input.rooms.some((r) => r.damages.some((d) => d.detection)))
+        verifyDetections(input, (await this.preview(user, files)).images)
+      survey = linkPhotos(input, (k) => ids[Number(k)])
+    }
     if (user.role === Role.ORGANIZATION) {
       throw new HttpException('المنظمة لا ترفع بلاغات', 403)
     }
@@ -106,7 +124,20 @@ export class ReportsService {
             damageLevel: fields.damageLevel,
             status: fields.intent,
             submittedAt: fields.intent === ReportStatus.SUBMITTED ? new Date() : null,
-            images: { create: stored },
+            images: { create: stored.map((f, i) => ({ ...f, id: ids[i] })) },
+            ...(survey
+              ? {
+                  estimates: {
+                    create: {
+                      actorId: user.id,
+                      version: 1,
+                      reason: 'تسجيل البلاغ',
+                      survey,
+                      result: this.costs.calculate(survey, await revisions(tx)),
+                    },
+                  },
+                }
+              : {}),
           },
           include: reportInclude,
         })
@@ -138,6 +169,7 @@ export class ReportsService {
         coverageRatio: suggestion.coverageRatio,
         summary: suggestion.summary,
         totals: suggestion.totals,
+        images: suggestion.images,
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'تعذر تقييم الصور'
@@ -177,7 +209,11 @@ export class ReportsService {
           lng: row.property.lng,
           propertyType: row.property.propertyType,
         },
-        submittedBy: { id: row.submittedBy.id, fullName: row.submittedBy.fullName, role: row.submittedBy.role },
+        submittedBy: {
+          id: row.submittedBy.id,
+          fullName: row.submittedBy.fullName,
+          role: row.submittedBy.role,
+        },
       })),
       total,
       page: query.page,
@@ -270,7 +306,7 @@ export class ReportsService {
         rethrow(error)
       }
       const updated = await this.prisma.$transaction(async (tx) => {
-        await this.applyProperty(tx, report.propertyId, input)
+        await this.applyProperty(tx, report.propertyId, input, id)
         await tx.reviewLog.create({
           data: {
             reportId: id,
@@ -305,7 +341,7 @@ export class ReportsService {
       rethrow(error)
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      await this.applyProperty(tx, report.propertyId, input)
+      await this.applyProperty(tx, report.propertyId, input, id)
       return tx.report.update({
         where: { id },
         data: {
@@ -372,9 +408,7 @@ export class ReportsService {
           damageLevel: decision.damageLevel,
           description: decision.description,
           rejectionReason: decision.rejectionReason,
-          ...(decision.reviewed
-            ? { reviewedById: user.id, reviewedAt: new Date() }
-            : {}),
+          ...(decision.reviewed ? { reviewedById: user.id, reviewedAt: new Date() } : {}),
         },
         include: reportInclude,
       })
@@ -417,7 +451,15 @@ export class ReportsService {
     }
     const image = report.images.find((item) => item.id === imageId)
     if (!image) throw new NotFoundException('الصورة غير موجودة')
-    await this.prisma.image.delete({ where: { id: imageId } })
+    await this.prisma.$transaction(
+      async (tx) => {
+        const last = await tx.costEstimate.findFirst({ where: { reportId }, orderBy: { version: 'desc' } })
+        if (last && (last.survey as Survey).photos.some((p) => p.image === imageId))
+          throw new BadRequestException('افصل الصورة عن الغرفة والضرر واحفظ الإصدار قبل الحذف')
+        await tx.image.delete({ where: { id: imageId } })
+      },
+      { isolationLevel: 'Serializable' },
+    )
     await this.storage.remove(image.storageKey)
     await this.vision.refresh(reportId)
     return { ok: true }
@@ -469,6 +511,7 @@ export class ReportsService {
     tx: Prisma.TransactionClient,
     propertyId: string,
     input: { address?: string; lat?: number; lng?: number; propertyType?: ReportFields['propertyType'] },
+    reportId: string,
   ) {
     const data: Prisma.PropertyUpdateInput = {}
     if (input.address) data.address = input.address
@@ -476,7 +519,22 @@ export class ReportsService {
     if (typeof input.lng === 'number') data.lng = input.lng
     if (input.propertyType) data.propertyType = input.propertyType
     if (Object.keys(data).length === 0) return
-    await tx.property.update({ where: { id: propertyId }, data })
+    if ((await tx.report.count({ where: { propertyId } })) > 1) {
+      const old = await tx.property.findUniqueOrThrow({ where: { id: propertyId } })
+      await tx.report.update({
+        where: { id: reportId },
+        data: {
+          property: {
+            create: {
+              address: input.address ?? old.address,
+              propertyType: input.propertyType ?? old.propertyType,
+              lat: input.lat ?? old.lat,
+              lng: input.lng ?? old.lng,
+            },
+          },
+        },
+      })
+    } else await tx.property.update({ where: { id: propertyId }, data })
   }
 
   private snapshot(report: {
@@ -527,7 +585,14 @@ export class ReportsService {
   }
 
   private toGeoJson(
-    rows: { id: string; referenceCode: string; damageLevel: string; status: string; lat: number; lng: number }[],
+    rows: {
+      id: string
+      referenceCode: string
+      damageLevel: string
+      status: string
+      lat: number
+      lng: number
+    }[],
   ) {
     return {
       type: 'FeatureCollection' as const,

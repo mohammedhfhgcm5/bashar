@@ -15,6 +15,10 @@ enum Role {
 }
 
 enum PropertyType {
+  ARAB_HOUSE
+  VILLA
+  OFFICE
+  WAREHOUSE
   HOUSE
   APARTMENT
   BUILDING
@@ -122,6 +126,7 @@ model Property {
 }
 
 model Report {
+  estimates CostEstimate[]
   id              String       @id @default(uuid())
   referenceCode   String       @unique
   propertyId      String
@@ -190,6 +195,7 @@ model ReviewLog {
 }
 
 model AidDistribution {
+  allocation AidAllocation?
   id             String       @id @default(uuid())
   reportId       String
   report         Report       @relation(fields: [reportId], references: [id])
@@ -213,4 +219,42 @@ model AidDistribution {
 model ReportCounter {
   year Int @id
   last Int
+}
+
+// Immutable catalog revisions. A price retains its original unit and effective date.
+model RepairRevision {
+  id String @id @default(uuid())
+  code String
+  version Int
+  actorId String
+  createdAt DateTime @default(now())
+  entry Json
+
+  @@unique([code, version])
+}
+
+// Each version owns its room and damage graph, image references, and priced BOQ.
+model CostEstimate {
+  id String @id @default(uuid())
+  reportId String
+  report Report @relation(fields: [reportId], references: [id])
+  version Int
+  actorId String
+  createdAt DateTime @default(now())
+  reason String
+  survey Json
+  result Json
+  approvedBy String?
+  approvedAt DateTime?
+  stale Boolean @default(false)
+
+  @@unique([reportId, version])
+}
+
+model AidAllocation {
+  aidId String @id
+  aid AidDistribution @relation(fields: [aidId], references: [id])
+  actorId String
+  updatedAt DateTime @updatedAt
+  details Json
 }
