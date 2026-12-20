@@ -42,6 +42,12 @@ export class RepairController {
     const history = await revisions(this.db)
     return user.role === admin ? history : current(history).filter((r) => r.entry.kind === 'rule')
   }
+  /** Currencies with at least one priced, active material or labor rate; lets reporters pick a usable one. */
+  @Get('currencies')
+  async currencies() {
+    const rates = current(await revisions(this.db)).map((r) => r.entry)
+    return [...new Set(rates.flatMap((e) => (e.kind !== 'rule' && e.price !== undefined ? [e.currency] : [])))]
+  }
   @Roles(admin)
   @Post('catalog')
   save(@CurrentUser() user: AuthUser, @Body() body: unknown) {

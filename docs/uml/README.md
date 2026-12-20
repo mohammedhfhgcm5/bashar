@@ -1,15 +1,20 @@
-# UML diagrams (source of truth = Prisma schema + API roles)
+# UML diagrams
 
-Files:
-- `erd.mmd` / `erd.png` — Entity Relationship Diagram
-- `usecase.mmd` / `usecase.png` — Use Case Diagram
+Source of truth: `apps/api/prisma/schema.prisma`, the role guards in `apps/api/src/**/*.controller.ts`
+and the survey schemas in `packages/shared/src/repair.ts`.
 
-Enums used by the ERD:
-- `Role`: CITIZEN | RESIDENT | SUPERVISOR | ORGANIZATION
-- `PropertyType`: HOUSE | APARTMENT | BUILDING | COMMERCIAL | OTHER
-- `DamageLevel`: LOW | MEDIUM | HIGH | CRITICAL
-- `ReportStatus`: DRAFT | SUBMITTED | UNDER_REVIEW | APPROVED | REJECTED
-- `ReviewAction`: APPROVE | REJECT | EDIT
-- `AidType`: FOOD | SHELTER | MEDICAL | CASH | RECONSTRUCTION | OTHER
-- `AidStatus`: PLANNED | IN_PROGRESS | DELIVERED | CANCELLED
-- `VisionStatus`: READY | UNAVAILABLE | FAILED
+| File | Diagram |
+|---|---|
+| `usecase.mjs` → `usecase.png`, `usecase.svg` | UML use case diagram (Arabic), drawn as SVG |
+| `erd.mmd` → `erd.png` | Entity relationship diagram of the database |
+| `survey.mmd` → `survey.png` | Logical model of the room survey and estimate stored in JSONB |
+| `render.mjs` → `cost-flow.png` | Steps of the repair cost calculation |
+
+Render all diagrams (needs Chrome; Mermaid loads from the jsDelivr CDN):
+
+```bash
+node docs/uml/render.mjs
+```
+
+The thesis (`docs/thesis/build_thesis_docx.py`) embeds the PNG files. Thesis screenshots come from
+`node --env-file=apps/api/.env scripts/ui-smoke.mjs` against the running local app.

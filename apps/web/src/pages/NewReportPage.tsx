@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { type Survey, type Quote, type Revision, surveySchema, linkPhotos } from '@damage/shared'
+import { type Survey, type Quote, surveySchema, linkPhotos } from '@damage/shared'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import { draftStore } from '../repair/draft'
@@ -153,13 +153,10 @@ export function NewReportPage() {
   // A fresh report starts in SYP; when the price list only has another currency, use that one instead.
   const pricedCurrency = async (s: Survey): Promise<Survey> => {
     try {
-      const catalog = await client.fetchQuery({
-        queryKey: ['repair-options'],
-        queryFn: () => api<Revision[]>('/api/repairs/catalog'),
+      const priced = await client.fetchQuery({
+        queryKey: ['repair-currencies'],
+        queryFn: () => api<Survey['currency'][]>('/api/repairs/currencies'),
       })
-      const priced = [
-        ...new Set(catalog.flatMap(({ entry: e }) => (e.kind !== 'rule' && e.active ? [e.currency] : []))),
-      ]
       if (priced.length && !priced.includes(s.currency)) {
         const next = { ...s, currency: priced[0] }
         setSurvey(next)
@@ -198,7 +195,7 @@ export function NewReportPage() {
         )
     }
     if ((n === 5 && step <= 5) || (n === 6 && !quote)) {
-      await price(n === 5 && step < 5 && !quote ? await pricedCurrency(survey) : survey)
+      await price(n === 5 && step < 5 ? await pricedCurrency(survey) : survey)
     }
     setStep(n)
     window.scrollTo(0, 0)

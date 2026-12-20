@@ -1,0 +1,107 @@
+%% Logical model of the room survey and repair estimate.
+%% These structures live inside the JSONB columns CostEstimate.survey / CostEstimate.result
+%% and RepairRevision.entry, validated by the zod schemas in packages/shared/src/repair.ts.
+erDiagram
+  direction LR
+  CostEstimate ||--|| Survey : "survey"
+  CostEstimate ||--|| Quote : "result"
+  Survey ||--o{ Room : "rooms"
+  Survey ||--o{ PhotoLink : "photos"
+  Room ||--o| Opening : "doors / windows"
+  Room ||--o{ Damage : "damages"
+  Damage }o--o| RepairRule : "matched rule"
+  RepairRule ||--|{ RuleLine : "lines"
+  RuleLine }o--|| Rate : "material or labor"
+  Quote ||--o{ QuoteLine : "lines"
+  QuoteLine }o--|| Rate : "priced with"
+  RepairRevision ||--o| RepairRule : "entry"
+  RepairRevision ||--o| Rate : "entry"
+
+  Survey {
+    string region
+    string city
+    float area
+    int floors
+    int year
+    enum finish
+    string cause
+    date date
+    enum currency
+    money transport
+    money debris
+    money other
+  }
+  Room {
+    string id
+    string name
+    enum type
+    enum condition
+    float length
+    float width
+    float height
+    boolean accessible
+  }
+  Opening {
+    int count
+    float width
+    float height
+    int wall
+  }
+  PhotoLink {
+    string image
+    string room
+    enum element
+  }
+  Damage {
+    string id
+    enum element "wall 1-4, ceiling, floor..."
+    string type
+    enum level
+    enum source "MANUAL AI_CONFIRMED REVIEWER_ADJUSTED"
+    enum method "LxW, area, length, volume, count"
+    float quantity
+    boolean confirmed
+    boolean engineering
+    json original "AI detection kept as evidence"
+  }
+  RepairRule {
+    string code
+    string type
+    enum element
+    enum unit
+    enum levels
+    enum finish
+    boolean engineering
+  }
+  RuleLine {
+    string code
+    float rate "consumption per unit"
+    float waste "percent"
+    boolean shared
+  }
+  Rate {
+    string code
+    enum kind "material or labor"
+    enum unit
+    money price
+    enum currency
+    string region
+    date effective
+    string origin
+  }
+  Quote {
+    enum status "ESTIMATED INCOMPLETE ENGINEERING"
+    money materials
+    money labor
+    money total
+    list missing
+    list engineering
+  }
+  QuoteLine {
+    string room
+    string damage
+    decimal required
+    float waste
+    decimal quantity
+    money cost
+  }

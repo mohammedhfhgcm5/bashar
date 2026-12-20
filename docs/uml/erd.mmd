@@ -1,30 +1,23 @@
-%%{init: {"theme": "neutral", "er": {"layoutDirection": "TB"}} }%%
+%% ERD — source of truth: apps/api/prisma/schema.prisma
+%% Solid lines are foreign keys. Dotted lines are logical references kept as plain ids
+%% (actorId / approvedBy) so audit history survives user changes.
 erDiagram
-  %% Damage Documentation Platform — ERD from prisma/schema.prisma
-
-  Organization ||--o{ User : "employs"
+  Organization |o--o{ User : "employs"
   Organization ||--o{ AidDistribution : "delivers"
   User ||--o{ RefreshSession : "has"
   User ||--o{ Report : "submits"
-  User ||--o{ Report : "reviews"
+  User |o--o{ Report : "reviews"
   User ||--o{ ReviewLog : "acts"
-  User ||--o{ AidDistribution : "creates"
-  Property ||--o{ Report : "located_at"
+  User ||--o{ AidDistribution : "records"
+  Property ||--o{ Report : "located at"
   Report ||--o{ Image : "contains"
-  Report ||--o| VisionAssessment : "assessed_by"
-  Report ||--o{ ReviewLog : "audited_by"
+  Report ||--o| VisionAssessment : "assessed by"
+  Report ||--o{ ReviewLog : "audited by"
   Report ||--o{ AidDistribution : "receives"
-
-  Organization {
-    uuid id PK
-    string name
-    string description
-    string contactEmail
-    string contactPhone
-    boolean isActive
-    datetime createdAt
-    datetime updatedAt
-  }
+  Report ||--o{ CostEstimate : "priced by"
+  AidDistribution ||--o| AidAllocation : "valued by"
+  User ||..o{ RepairRevision : "authors"
+  User ||..o{ CostEstimate : "prepares / approves"
 
   User {
     uuid id PK
@@ -32,94 +25,100 @@ erDiagram
     string email UK
     string phone
     string passwordHash
-    enum role
+    enum role "CITIZEN RESIDENT SUPERVISOR ORGANIZATION"
     uuid organizationId FK
     boolean isActive
-    datetime createdAt
-    datetime updatedAt
   }
-
+  Organization {
+    uuid id PK
+    string name
+    string contactEmail
+    string contactPhone
+    boolean isActive
+  }
   RefreshSession {
     uuid id PK
     uuid userId FK
     string tokenHash UK
     datetime expiresAt
-    datetime createdAt
   }
-
   Property {
     uuid id PK
     string address
     float lat
     float lng
     enum propertyType
-    datetime createdAt
   }
-
   Report {
     uuid id PK
-    string referenceCode UK
+    string referenceCode UK "RPT-YYYY-NNNNN"
     uuid propertyId FK
     uuid submittedById FK
     uuid reviewedById FK
     string description
-    enum damageLevel
-    enum status
+    enum damageLevel "LOW MEDIUM HIGH CRITICAL"
+    enum status "DRAFT SUBMITTED UNDER_REVIEW APPROVED REJECTED"
     string rejectionReason
     datetime submittedAt
-    datetime reviewedAt
-    datetime createdAt
-    datetime updatedAt
   }
-
   Image {
     uuid id PK
     uuid reportId FK
     string storageKey
-    string originalName
     string mimeType
     int sizeBytes
-    datetime createdAt
   }
-
   VisionAssessment {
     uuid id PK
-    uuid reportId UK
+    uuid reportId FK,UK
     enum status
     string modelName
     enum suggestedLevel
     float confidence
-    string summary
     json findings
-    datetime createdAt
-    datetime updatedAt
   }
-
   ReviewLog {
     uuid id PK
     uuid reportId FK
     uuid actorId FK
-    enum action
+    enum action "APPROVE REJECT EDIT"
     json before
     json after
     string note
-    datetime createdAt
   }
-
   AidDistribution {
     uuid id PK
     uuid reportId FK
     uuid organizationId FK
     uuid createdById FK
     enum aidType
-    enum status
-    string notes
-    datetime scheduledAt
+    enum status "PLANNED IN_PROGRESS DELIVERED CANCELLED"
     datetime deliveredAt
-    datetime createdAt
-    datetime updatedAt
   }
-
+  CostEstimate {
+    uuid id PK
+    uuid reportId FK
+    int version "unique per report"
+    uuid actorId
+    string reason
+    json survey "rooms, openings, damages, photos"
+    json result "priced bill of quantities"
+    uuid approvedBy
+    datetime approvedAt
+    boolean stale
+  }
+  RepairRevision {
+    uuid id PK
+    string code "unique with version"
+    int version
+    uuid actorId
+    json entry "material, labor rate or repair rule"
+  }
+  AidAllocation {
+    uuid aidId PK,FK
+    uuid actorId
+    json details "value, currency, material quantities"
+  }
   ReportCounter {
     int year PK
     int last

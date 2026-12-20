@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """Generate graduation thesis DOCX — chapters on new pages, abstracts, indexes, screenshots."""
 
+import re
 from pathlib import Path
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING, WD_TAB_ALIGNMENT, WD_TAB_LEADER
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
@@ -13,40 +14,95 @@ from docx.shared import Cm, Pt, RGBColor
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "اطروحة_مشروع_التخرج_منصة_توثيق_الأضرار.docx"
 SMOKE = ROOT / "tmp" / "ui-smoke"
+UML = ROOT / "docs" / "uml"
 ML_S = ROOT / "ml" / "runs" / "peccd-yolov8s"
 ML_N = ROOT / "ml" / "runs" / "peccd-yolov8n"
 
-FIGURES = []  # (num, caption)
+AR_FONT = "Simplified Arabic"
+LAT_FONT = "Times New Roman"
+GREEN = RGBColor(0x1A, 0x3A, 0x2A)
+# A run of Latin words (with digits and code punctuation) inside Arabic text keeps its own LTR run.
+LATIN = re.compile(
+    r"[A-Za-z][A-Za-z0-9._/:@#+&'\-]*"
+    r"(?:,?[ ]+(?:\([A-Za-z0-9][^()]*\)|[A-Za-z0-9][A-Za-z0-9._/:@#+&'\-]*))*"
+)
+
+FIGURES = []  # (num, caption) collected while building
 TABLES = []  # (num, caption)
+HEADINGS = []  # (level, title, bookmark)
+PREV = {"figures": [], "tables": [], "headings": []}  # from the first pass, used by the indexes
 _BOOKMARK_ID = 1
 
+PPR_AFTER_BIDI = ("w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind", "w:contextualSpacing",
+                  "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:textDirection", "w:textAlignment",
+                  "w:textboxTightWrap", "w:outlineLvl", "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
 
-def set_rtl_run(run):
-    rPr = run._element.get_or_add_rPr()
-    if rPr.find(qn("w:rtl")) is None:
-        rPr.append(OxmlElement("w:rtl"))
+
+def _el(tag, **attrs):
+    e = OxmlElement(tag)
+    for k, v in attrs.items():
+        e.set(qn("w:" + k), str(v))
+    return e
 
 
 def set_rtl_para(p):
+    """Right-to-left paragraph; alignment stays at its start (the right edge) unless set later."""
     pPr = p._element.get_or_add_pPr()
-    bidi = OxmlElement("w:bidi")
-    pPr.append(bidi)
-    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    if pPr.find(qn("w:bidi")) is None:
+        pPr.insert_element_before(_el("w:bidi"), *PPR_AFTER_BIDI)
+
+
+def set_ltr_para(p):
+    """Explicit left-to-right paragraph (the Normal style defaults to RTL)."""
+    pPr = p._element.get_or_add_pPr()
+    pPr.insert_element_before(_el("w:bidi", val=0), *PPR_AFTER_BIDI)
 
 
 def style_run(run, size=14, bold=False, italic=False, english=False):
-    run.bold = bold
-    run.italic = italic
-    run.font.size = Pt(size)
-    if english:
-        run.font.name = "Times New Roman"
-        run._element.rPr.rFonts.set(qn("w:ascii"), "Times New Roman")
-        run._element.rPr.rFonts.set(qn("w:hAnsi"), "Times New Roman")
-    else:
-        run.font.name = "Traditional Arabic"
-        run._element.rPr.rFonts.set(qn("w:ascii"), "Times New Roman")
-        run._element.rPr.rFonts.set(qn("w:hAnsi"), "Times New Roman")
-        set_rtl_run(run)
+    """Rebuild the run properties in schema order with both Latin and complex-script fonts and sizes.
+
+    Arabic text is a complex script in Word: its font, size and bold come from rFonts@cs, szCs and bCs,
+    so setting only the Latin properties leaves Arabic in the default font and size.
+    """
+    r = run._r
+    old = r.find(qn("w:rPr"))
+    if old is not None:
+        r.remove(old)
+    rPr = OxmlElement("w:rPr")
+    rPr.append(_el("w:rFonts", ascii=LAT_FONT, hAnsi=LAT_FONT, cs=AR_FONT, eastAsia=LAT_FONT))
+    if bold:
+        rPr.append(_el("w:b"))
+        rPr.append(_el("w:bCs"))
+    if italic:
+        rPr.append(_el("w:i"))
+        rPr.append(_el("w:iCs"))
+    half = int(round(size * 2))
+    rPr.append(_el("w:sz", val=half))
+    rPr.append(_el("w:szCs", val=half))
+    if not english:
+        rPr.append(_el("w:rtl"))
+    rPr.append(_el("w:lang", val="en-US", bidi="ar-SY"))
+    r.insert(0, rPr)
+
+
+def write_runs(p, text, size=14, bold=False, italic=False, color=None, english=False):
+    """Add text to a paragraph, splitting Latin segments into LTR runs so mixed lines read correctly."""
+    parts = [(text, english)] if english else []
+    if not english:
+        pos = 0
+        for m in LATIN.finditer(text):
+            if m.start() > pos:
+                parts.append((text[pos:m.start()], False))
+            parts.append((m.group(0), True))
+            pos = m.end()
+        if pos < len(text):
+            parts.append((text[pos:], False))
+    for chunk, latin in parts:
+        run = p.add_run(chunk)
+        style_run(run, size=size, bold=bold, italic=italic, english=latin)
+        if color is not None:
+            run.font.color.rgb = color
+    return p
 
 
 def _next_bookmark_id():
@@ -105,6 +161,27 @@ def add_page_ref_field(paragraph, bookmark: str):
     _append_field(paragraph, f"PAGEREF {bookmark} \\h", "—")
 
 
+def setup_styles(doc: Document):
+    """Document defaults: Arabic complex-script font and size, RTL paragraphs, academic heading colors."""
+    normal = doc.styles["Normal"]
+    rPr = normal.element.get_or_add_rPr()
+    for child in list(rPr):
+        rPr.remove(child)
+    rPr.append(_el("w:rFonts", ascii=LAT_FONT, hAnsi=LAT_FONT, cs=AR_FONT, eastAsia=LAT_FONT))
+    rPr.append(_el("w:sz", val=28))
+    rPr.append(_el("w:szCs", val=28))
+    rPr.append(_el("w:lang", val="en-US", bidi="ar-SY"))
+    pPr = normal.element.get_or_add_pPr()
+    if pPr.find(qn("w:bidi")) is None:
+        pPr.insert_element_before(_el("w:bidi"), *PPR_AFTER_BIDI)
+    for name in ("Heading 1", "Heading 2", "Heading 3"):
+        st = doc.styles[name]
+        st.font.color.rgb = GREEN
+        st.paragraph_format.keep_with_next = True
+        st.paragraph_format.space_before = Pt(14 if name != "Heading 3" else 10)
+        st.paragraph_format.space_after = Pt(6)
+
+
 def setup_footer_page_numbers(doc: Document):
     """Centered page number in every section footer."""
     for section in doc.sections:
@@ -152,17 +229,27 @@ def _write_cell_text(cell, text: str, *, bold=False, size=12, center=False, inde
     cell.text = ""
     p = cell.paragraphs[0]
     set_rtl_para(p)
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER if center else WD_ALIGN_PARAGRAPH.RIGHT
+    if center:
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     pf = p.paragraph_format
     pf.space_before = Pt(2)
     pf.space_after = Pt(2)
     if indent_cm:
         pf.right_indent = Cm(indent_cm)
-    run = p.add_run(text)
-    style_run(run, size=size, bold=bold)
-    if color:
-        run.font.color.rgb = color
+    write_runs(p, text, size=size, bold=bold, color=color)
     return p
+
+
+def rtl_table(table, header=True):
+    """Columns run right to left; the header row repeats on every page."""
+    tblPr = table._tbl.tblPr
+    tblPr.insert_element_before(
+        _el("w:bidiVisual"), "w:tblStyleRowBandSize", "w:tblStyleColBandSize", "w:tblW", "w:jc",
+        "w:tblCellSpacing", "w:tblInd", "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
+    if header:
+        trPr = table.rows[0]._tr.get_or_add_trPr()
+        trPr.append(_el("w:tblHeader"))
+    return table
 
 
 def add_index_table(doc, rows, headers=("م", "العنوان", "الصفحة"), col_widths=(1.2, 13.5, 2.0)):
@@ -174,6 +261,7 @@ def add_index_table(doc, rows, headers=("م", "العنوان", "الصفحة"),
     table = doc.add_table(rows=1 + len(rows), cols=3)
     table.style = "Table Grid"
     table.autofit = False
+    rtl_table(table)
 
     header_fill = "1A3A2A"
     section_fill = "E8F0EA"
@@ -230,32 +318,33 @@ def add_index_table(doc, rows, headers=("م", "العنوان", "الصفحة"),
     return table
 
 
-def add_para(doc, text, size=14, bold=False, space_after=8, english=False, justify=True):
+def add_para(doc, text, size=14, bold=False, space_after=8, english=False, justify=True, center=False):
     p = doc.add_paragraph()
-    set_rtl_para(p) if not english else None
     if english:
-        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY if justify else WD_ALIGN_PARAGRAPH.LEFT
+        set_ltr_para(p)
+    else:
+        set_rtl_para(p)
+    if center:
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     elif justify:
         p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    elif english:
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
     pf = p.paragraph_format
     pf.space_after = Pt(space_after)
     pf.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
-    run = p.add_run(text)
-    style_run(run, size=size, bold=bold, english=english)
+    write_runs(p, text, size=size, bold=bold, english=english)
     return p
 
 
 def add_heading_rtl(doc, text, level=1, bookmark=None):
     h = doc.add_heading(level=level)
     set_rtl_para(h)
-    h.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    run = h.add_run(text)
-    sizes = {1: 18, 2: 16, 3: 14}
-    style_run(run, size=sizes.get(level, 14), bold=True)
-    if level == 1:
-        run.font.color.rgb = RGBColor(0x1A, 0x3A, 0x2A)
+    sizes = {1: 20, 2: 16, 3: 14}
+    write_runs(h, text, size=sizes.get(level, 14), bold=True, color=GREEN)
     if bookmark:
         add_bookmark(h, bookmark)
+        HEADINGS.append((level, text, bookmark))
     return h
 
 
@@ -263,11 +352,10 @@ def add_list(doc, items, size=14):
     for item in items:
         p = doc.add_paragraph(style="List Bullet")
         set_rtl_para(p)
-        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         p.paragraph_format.space_after = Pt(4)
         p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
-        run = p.add_run(item)
-        style_run(run, size=size)
+        write_runs(p, item, size=size)
 
 
 def add_caption(doc, text, bookmark=None):
@@ -276,8 +364,7 @@ def add_caption(doc, text, bookmark=None):
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(4)
     p.paragraph_format.space_after = Pt(14)
-    run = p.add_run(text)
-    style_run(run, size=12, bold=True)
+    write_runs(p, text, size=12, bold=True)
     if bookmark:
         add_bookmark(p, bookmark)
     return p
@@ -286,45 +373,57 @@ def add_caption(doc, text, bookmark=None):
 def add_table(doc, headers, rows, caption, table_id):
     TABLES.append((table_id, caption))
     bm = "bm_tbl_" + table_id.replace(".", "_")
-    add_caption(doc, f"جدول {table_id}: {caption}", bookmark=bm)
+    cap = add_caption(doc, f"جدول {table_id}: {caption}", bookmark=bm)
+    cap.paragraph_format.keep_with_next = True
     table = doc.add_table(rows=1 + len(rows), cols=len(headers))
     table.style = "Table Grid"
+    rtl_table(table)
     for i, h in enumerate(headers):
         cell = table.rows[0].cells[i]
-        cell.text = ""
-        p = cell.paragraphs[0]
-        set_rtl_para(p)
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        run = p.add_run(h)
-        style_run(run, size=11, bold=True)
-        shading = OxmlElement("w:shd")
-        shading.set(qn("w:fill"), "DCE8E0")
-        shading.set(qn("w:val"), "clear")
-        cell._tc.get_or_add_tcPr().append(shading)
+        _shade_cell(cell, "DCE8E0")
+        _write_cell_text(cell, h, bold=True, size=11, center=True)
     for r_i, row in enumerate(rows):
         for c_i, val in enumerate(row):
             cell = table.rows[r_i + 1].cells[c_i]
-            cell.text = ""
-            p = cell.paragraphs[0]
-            set_rtl_para(p)
-            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            run = p.add_run(val)
-            style_run(run, size=11)
+            if r_i % 2:
+                _shade_cell(cell, "F7F9F7")
+            _write_cell_text(cell, val, size=11)
     doc.add_paragraph()
     return table
 
 
-def add_figure(doc, path: Path, fig_id: str, caption: str, width_cm=14.5):
+def add_figure(doc, path: Path, fig_id: str, caption: str, width_cm=15.7):
     FIGURES.append((fig_id, caption))
     if path.exists():
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.keep_with_next = True
         run = p.add_run()
         run.add_picture(str(path), width=Cm(width_cm))
     else:
         add_para(doc, f"[الصورة غير موجودة: {path.name}]", bold=True)
     bm = "bm_fig_" + fig_id.replace(".", "_")
     add_caption(doc, f"شكل {fig_id}: {caption}", bookmark=bm)
+
+
+def landscape_figure(doc, path: Path, fig_id: str, caption: str):
+    """A wide diagram on its own landscape page; page numbering continues across the sections."""
+    from docx.enum.section import WD_ORIENT, WD_SECTION
+
+    last = doc.sections[-1]
+    # Copy the numbers first: the body's section element is reused by the next add_section call.
+    w, h = last.page_width, last.page_height
+    margins = (last.left_margin, last.right_margin, last.top_margin, last.bottom_margin)
+    wide = doc.add_section(WD_SECTION.NEW_PAGE)
+    wide.orientation = WD_ORIENT.LANDSCAPE
+    wide.page_width, wide.page_height = h, w
+    wide.left_margin = wide.right_margin = Cm(2.0)
+    wide.top_margin = wide.bottom_margin = Cm(2.0)
+    add_figure(doc, path, fig_id, caption, width_cm=25.0)
+    back = doc.add_section(WD_SECTION.NEW_PAGE)
+    back.orientation = WD_ORIENT.PORTRAIT
+    back.page_width, back.page_height = w, h
+    back.left_margin, back.right_margin, back.top_margin, back.bottom_margin = margins
 
 
 def page_break(doc):
@@ -374,6 +473,7 @@ def build():
     global _BOOKMARK_ID
     FIGURES.clear()
     TABLES.clear()
+    HEADINGS.clear()
     _BOOKMARK_ID = 1
 
     doc = Document()
@@ -384,26 +484,34 @@ def build():
         section.left_margin = Cm(2.5)
         section.page_width = Cm(21.0)
         section.page_height = Cm(29.7)
+    setup_styles(doc)
     setup_footer_page_numbers(doc)
 
     # ========== TITLE ==========
-    for _ in range(3):
-        doc.add_paragraph()
-    add_para(doc, "الجمهورية العربية السورية", size=16, bold=True, justify=False)
-    add_para(doc, "مشروع تخرج", size=15, bold=True, justify=False)
     doc.add_paragraph()
+    for line, size in (
+        ("الجمهورية العربية السورية", 16),
+        ("[اسم الجامعة]", 15),
+        ("[الكلية — القسم]", 15),
+    ):
+        add_para(doc, line, size=size, bold=True, center=True, space_after=2)
+    for _ in range(2):
+        doc.add_paragraph()
+    add_para(doc, "مشروع تخرج", size=16, bold=True, center=True)
     add_para(
         doc,
-        "منصة توثيق الأضرار العقارية وتقييمها الأولي باستخدام الرؤية الحاسوبية",
-        size=18,
+        "منصة توثيق الأضرار العقارية وتقييمها الأولي باستخدام الرؤية الحاسوبية وتقدير كلفة الإصلاح",
+        size=22,
         bold=True,
-        justify=False,
+        center=True,
     )
-    add_para(doc, "(سجل الأضرار — Damage Log)", size=14, justify=False)
+    add_para(doc, "سجل الأضرار — Damage Log", size=15, center=True)
+    for _ in range(2):
+        doc.add_paragraph()
+    add_para(doc, "إعداد الطالبين: [اسم الطالب الأول] — [اسم الطالب الثاني]", size=14, center=True, space_after=4)
+    add_para(doc, "بإشراف: [اسم المشرف]", size=14, center=True, space_after=4)
     doc.add_paragraph()
-    add_para(doc, "إعداد الطالبين: [اسم الطالب الأول] — [اسم الطالب الثاني]", size=14, justify=False)
-    add_para(doc, "بإشراف: [اسم المشرف]", size=14, justify=False)
-    add_para(doc, "العام الدراسي 2025–2026", size=14, justify=False)
+    add_para(doc, "العام الدراسي 2025–2026", size=14, bold=True, center=True)
 
     # ========== ARABIC ABSTRACT ==========
     page_break(doc)
@@ -418,6 +526,13 @@ def build():
     )
     add_para(
         doc,
+        "أضفنا إلى المنصة فكرة جديدة تنقل البلاغ من وصف عام إلى تقدير قابل للتنفيذ: يمسح المُبلِّغ غرف العقار "
+        "بأبعادها وأبوابها ونوافذها، ويقيس كل ضرر ويؤكده، فيطابقه النظام بقواعد إصلاح من كتالوج مواد وأجور ذي "
+        "إصدارات، ويحسب حصراً مسعّراً للكميات بأعداد عشرية دقيقة. يحيل النظام ما يمس السلامة الإنشائية إلى مراجعة "
+        "هندسية بدل تسعيره، ويعتمد المشرف التقدير مالياً، ثم تُقاس تغطية المساعدات المسلّمة لكلفة الإصلاح.",
+    )
+    add_para(
+        doc,
         "بنينا النظام بهيكلية أحادية المستودع: واجهة React مع Vite وTailwind وLeaflet، وواجهة برمجية NestJS، "
         "وحزمة مشتركة للعقود وتجميع الكشف، وقاعدة PostgreSQL عبر Prisma. يعمل النموذج بصيغة ONNX داخل الخدمة "
         "دون الاعتماد على Python في التشغيل اليومي. اعتمدنا ستة أصناف عيوب ثابتة من مجموعة PECCD، مع تجميع كشف "
@@ -429,12 +544,13 @@ def build():
         "التدريب من مصادر متعددة متوافقة عبر إعادة تعيين الأصناف دون تغيير مستويات الضرر في المنصة، فارتفع الحجم "
         "إلى 16161 صورة وبلغ الأداء بعد الإثراء على YOLOv8n حوالي 67.3٪ mAP، ثم انتقلنا إلى YOLOv8s فحصلنا على "
         "النتائج النهائية: mAP@0.5 ≈ 77.4٪ وPrecision ≈ 77.4٪ وRecall ≈ 72.0٪. وثّقنا مراحل التطوير والنتائج "
-        "والأشكال في الفصل الثالث، وواجهات الاستخدام في الفصل الرابع.",
+        "والأشكال في الفصل الثالث مع مخطط حالات الاستخدام ومخطط الكيانات والعلاقات ونموذج التقدير، وواجهات "
+        "الاستخدام واختبار السيناريوهات في الفصل الرابع.",
     )
     add_para(
         doc,
         "الكلمات المفتاحية: توثيق الأضرار، YOLOv8، ONNX Runtime، PECCD، إثراء البيانات، نظم معلومات جغرافية، "
-        "إدارة المساعدات، صلاحيات الأدوار، React، NestJS.",
+        "إدارة المساعدات، تقدير كلفة الإصلاح، حصر الكميات، صلاحيات الأدوار، React، NestJS.",
         bold=True,
     )
 
@@ -442,75 +558,20 @@ def build():
     page_break(doc)
     add_heading_rtl(doc, "فهرس المحتويات", 1, bookmark="bm_toc")
     add_para(doc, "يعرض الجدول التالي أقسام الأطروحة مع رقم الصفحة المقابل لكل بند.", size=12, justify=False)
-    # (serial, title, bookmark, is_main_section)
-    toc_rows = [
-        ("1", "الملخص", "bm_abstract", True),
-        ("2", "فهرس المحتويات", "bm_toc", True),
-        ("3", "فهرس الأشكال", "bm_fig_index", True),
-        ("4", "فهرس الجداول", "bm_tbl_index", True),
-        ("5", "الفصل الأول — المقدمة والإطار العام", "bm_ch1", True),
-        ("1.1", "المقدمة", "bm_s1_1", False),
-        ("1.2", "الهدف من المشروع", "bm_s1_2", False),
-        ("1.3", "الأدوات المستخدمة", "bm_s1_3", False),
-        ("1.4", "مزايا المشروع", "bm_s1_4", False),
-        ("1.5", "مخطط سير المشروع", "bm_s1_5", False),
-        ("6", "الفصل الثاني — الأدوات والتقنيات البرمجية", "bm_ch2", True),
-        ("2.1", "بيئة التطوير", "bm_s2_1", False),
-        ("2.2", "تقنيات الواجهة الأمامية (Frontend)", "bm_s2_2", False),
-        ("2.3", "تقنيات الخادم (Backend)", "bm_s2_3", False),
-        ("2.4", "تقنيات الرؤية الحاسوبية", "bm_s2_4", False),
-        ("2.5", "متصفحات الويب وتقنيات العرض", "bm_s2_5", False),
-        ("7", "الفصل الثالث — متطلبات النظام وتوصيفه", "bm_ch3", True),
-        ("3.1", "المتطلبات الوظيفية", "bm_s3_1", False),
-        ("3.2", "المتطلبات غير الوظيفية", "bm_s3_2", False),
-        ("3.3", "توصيف النظام", "bm_s3_3", False),
-        ("3.4", "النتائج المحققة", "bm_s3_4", False),
-        ("3.5", "تطوير نموذج الرؤية الحاسوبية ونتائج التدريب", "bm_s3_5", False),
-        ("8", "الفصل الرابع — القسم العملي — واجهات الموقع", "bm_ch4", True),
-        ("4.1", "نظرة عامة على الواجهات", "bm_s4_1", False),
-        ("4.2", "واجهات دور المواطن", "bm_s4_2", False),
-        ("4.3", "واجهات دور المشرف", "bm_s4_3", False),
-        ("4.4", "واجهات دور المنظمة", "bm_s4_4", False),
-        ("4.5", "مسار الاستخدام المتكامل", "bm_s4_5", False),
-        ("9", "الفصل الخامس — الآفاق المستقبلية والصعوبات", "bm_ch5", True),
-        ("5.1", "الآفاق المستقبلية", "bm_s5_1", False),
-        ("5.2", "الصعوبات التي واجهناها", "bm_s5_2", False),
-        ("10", "المراجع والمصادر", "bm_refs", True),
-        ("11", "Abstract (English)", "bm_abstract_en", True),
-    ]
+    # Built from the previous pass, so new sections, figures and tables appear without hand-kept lists.
+    toc_rows, main = [], 0
+    for level, title, bm in PREV["headings"]:
+        if level == 1:
+            main += 1
+            toc_rows.append((str(main), title.replace("   —   ", " — "), bm, True))
+        elif level == 2:
+            num, _, rest = title.partition("  ")
+            toc_rows.append((num, rest or title, bm, False))
+    toc_rows.append((str(main + 1), "Abstract (English)", "bm_abstract_en", True))
     add_index_table(doc, toc_rows)
 
-    fig_index = [
-        ("3.1", "منحنيات التدريب والتحقق لنموذج YOLOv8s"),
-        ("3.2", "توزيع تسميات أصناف العيوب الستة في بيانات التدريب"),
-        ("3.3", "مصفوفة الالتباس المعيارية لنموذج YOLOv8s"),
-        ("3.4", "منحنى Precision–Recall للكشف حسب الصنف"),
-        ("3.5", "منحنى F1 للكشف حسب الصنف"),
-        ("3.6", "عينة تحقق: التسميات الحقيقية (Ground Truth)"),
-        ("3.7", "عينة تحقق: تنبؤات النموذج YOLOv8s"),
-        ("3.8", "عينة دفعة تدريب من مسار YOLOv8s"),
-        ("4.1", "صفحة قائمة البلاغات من حساب المواطن"),
-        ("4.2", "تفاصيل البلاغ مع اقتراح النموذج وصناديق الكشف على الصور"),
-        ("4.3", "محرر المسودة مع الخريطة التفاعلية وإرسال البلاغ"),
-        ("4.4", "صفحة الخريطة لدى المواطن مع تجميع العلامات"),
-        ("4.5", "صفحة المساعدات من حساب المشرف"),
-        ("4.6", "طابور مراجعة البلاغات لدى المشرف"),
-        ("4.7", "شاشة مراجعة المشرف (اعتماد / رفض / تعديل)"),
-        ("4.8", "تسجيل توزيع مساعدة من حساب المنظمة"),
-        ("4.9", "لوحة الإحصاءات لدى منسق المنظمة"),
-    ]
-    tbl_index = [
-        ("1.1", "الأدوات والتقنيات المستخدمة في المشروع"),
-        ("1.2", "مراحل سير تطوير المشروع"),
-        ("3.1", "الأدوار والصلاحيات الرئيسية"),
-        ("3.2", "بنية جداول قاعدة البيانات"),
-        ("3.3", "وحدات الـ API ونقاط النهاية"),
-        ("3.4", "النتائج الكمية المحققة للمنصة والنموذج"),
-        ("3.5", "مصادر بيانات التدريب وإعادة التعيين إلى أصناف PECCD"),
-        ("3.6", "نتائج الأداء عبر مراحل تطوير النموذج"),
-        ("3.7", "نتائج YOLOv8s النهائية حسب كل صنف"),
-        ("4.1", "ربط لقطات الواجهة بالأدوار والمسارات"),
-    ]
+    fig_index = PREV["figures"]
+    tbl_index = PREV["tables"]
 
     page_break(doc)
     add_heading_rtl(doc, "فهرس الأشكال", 1, bookmark="bm_fig_index")
@@ -564,6 +625,8 @@ def build():
             "أتمتة التقييم الأولي للصور عبر نموذج YOLOv8 يعمل بصيغة ONNX داخل الخادم، مع إبقاء الاعتماد بيد المشرف.",
             "بناء خريطة تفاعلية وإحصاءات تساعد على رؤية التجمع الجغرافي ومستويات الضرر.",
             "تمكين تسجيل المساعدات (غذاء، مأوى، طب، نقد، إعادة إعمار…) وربطها بالبلاغات المعتمدة.",
+            "تحويل البلاغ إلى مسح للغرف وقياس للأضرار، وحساب تقدير مسعّر لكلفة الإصلاح يعتمده المشرف مالياً.",
+            "قياس تغطية المساعدات المسلّمة لكلفة الإصلاح المعتمدة وللكميات المطلوبة من كل مادة.",
             "اكتساب خبرة عملية مشتركة في بناء تطبيق ويب بمستوى إنتاجي باستخدام تقنيات حديثة.",
         ],
     )
@@ -591,7 +654,11 @@ def build():
             ["Multer + Sharp", "رفع الصور ومعالجتها", "—"],
             ["YOLOv8 + ONNX Runtime", "تقييم الأضرار من الصور", "yolov8n / ORT 1.30"],
             ["Zod + packages/shared", "العقود المشتركة", "Zod 3.x"],
-            ["Jest", "اختبارات الوحدة", "—"],
+            ["Jest", "اختبارات الوحدة", "42 اختباراً"],
+            ["PostGIS", "الاستعلامات المكانية للخريطة", "PostGIS 3.4"],
+            ["IndexedDB", "حفظ المسودة والصور على الجهاز", "واجهة المتصفح"],
+            ["Decimal", "الحساب المالي الدقيق للتقدير", "دقة 48 خانة"],
+            ["Playwright", "اختبار الواجهة ولقطات الأطروحة", "Chrome"],
         ],
         "الأدوات والتقنيات المستخدمة في المشروع",
         "1.1",
@@ -609,7 +676,10 @@ def build():
             "نظام أدوار مع سياسة وصول على الخادم لا على الواجهة وحدها.",
             "سجل مراجعة يحفظ الاعتماد والرفض والتعديل.",
             "توزيع مساعدات مرتبط بالبلاغ المعتمد.",
-            "واجهة عربية متجاوبة مبنية بـ React / Vite / Tailwind CSS.",
+            "واجهة عربية متجاوبة بنظام تصميم موحّد مبنية بـ React / Vite / Tailwind CSS.",
+            "معالج بلاغ من سبع خطوات يمسح الغرف ويقيس الأضرار ويعرض كلفة الإصلاح قبل الإرسال.",
+            "تقدير كلفة بإصدارات ثابتة وحصر كميات مسعّر وإحالة هندسية لما يمس السلامة.",
+            "كتالوج مواد وأجور وقواعد إصلاح بإصدارات لا تُعدَّل، يفسّر كل تقدير سابق بأسعاره.",
         ],
     )
 
@@ -630,6 +700,16 @@ def build():
             [
                 "المرحلة الثالثة — الرؤية والتكميل",
                 "تدريب/تصدير YOLOv8 على PECCD، تشغيل ONNX، تجميع الكشف، الاختبارات، ولقطات التحقق من الواجهة.",
+            ],
+            [
+                "المرحلة الرابعة — تقدير الإصلاح",
+                "مسح الغرف والفتحات، قياس الأضرار، كتالوج المواد والأجور والقواعد، حساب حصر الكميات، الإصدارات "
+                "والاعتماد المالي، وتغطية المساعدات.",
+            ],
+            [
+                "المرحلة الخامسة — التصميم والاختبار",
+                "إعادة تصميم الواجهة بنظام تصميم موحّد، واختبار سيناريوهات إنشاء البلاغ من البداية للنهاية، "
+                "وإصلاح المشكلات المكتشفة، وتشغيل قاعدة بيانات محلية للتطوير.",
             ],
         ],
         "مراحل سير تطوير المشروع",
@@ -681,6 +761,14 @@ def build():
         "Node.js منصة تشغيل JavaScript على الخادم، وTypeScript يضيف أنواعاً ثابتة تقلّل الأخطاء وقت التطوير. "
         "نظمنا المستودع كـ npm workspaces يضم apps/web وapps/api وpackages/shared، بحيث نبني الحزمة المشتركة أولاً "
         "ثم نستوردها في الطرفين. بهذا ضمنّا أن تسميات مستويات الضرر وأصناف العيوب ودالة التجميع واحدة في الواجهة والخادم.",
+    )
+
+    add_heading_rtl(doc, "2.1.4  Playwright", 3)
+    add_para(
+        doc,
+        "Playwright مكتبة لقيادة المتصفح برمجياً. استخدمناها لتشغيل سيناريوهات الواجهة كما يفعلها المستخدم: "
+        "تسجيل الدخول بكل دور، وتعبئة معالج البلاغ خطوة بخطوة، ورفع الصور وطلب التحليل، ثم التقاط اللقطات "
+        "الواردة في الفصل الرابع. بهذا تكون كل لقطة نتيجة تشغيل حقيقي للنظام لا صورة مصمّمة يدوياً.",
     )
 
     add_heading_rtl(doc, "2.2  تقنيات الواجهة الأمامية (Frontend)", 2, bookmark="bm_s2_2")
@@ -749,6 +837,14 @@ def build():
         "لماذا Leaflet؟ لأنها كافية لعلامات وتصفية دون تكلفة خرائط تجارية، وتتكامل مع إحداثيات lat/lng المخزّنة في Property.",
     )
 
+    add_heading_rtl(doc, "2.2.8  IndexedDB", 3)
+    add_para(
+        doc,
+        "IndexedDB قاعدة بيانات داخل المتصفح تحفظ كائنات وملفات ثنائية. اعتمدنا عليها في زر «حفظ على هذا الجهاز»: "
+        "تُحفظ المسودة كاملة مع الصور الأصلية، فيستطيع المُبلِّغ في موقع ضعيف الاتصال أن يغلق الصفحة ويعود لاحقاً "
+        "دون فقدان ما أدخله. تُحذف المسودة المحلية تلقائياً بعد الإرسال الناجح.",
+    )
+
     add_heading_rtl(doc, "2.3  تقنيات الخادم (Backend)", 2, bookmark="bm_s2_3")
 
     add_heading_rtl(doc, "2.3.1  NestJS", 3)
@@ -809,6 +905,22 @@ def build():
         doc,
         "Jest إطار اختبارات وحدة. كتبنا اختبارات لتجميع الضرر، وسياسة قراءة/إرسال البلاغ، ومسار التخزين وفحص الصور. "
         "هذه الاختبارات تحمي القواعد الحساسة من الانكسار عند أي تعديل لاحق، وهي جزء من جودة المشروع لا من التجميل.",
+    )
+
+    add_heading_rtl(doc, "2.3.8  PostGIS", 3)
+    add_para(
+        doc,
+        "PostGIS امتداد لـ PostgreSQL يضيف أنواعاً ودوالاً جغرافية. تستعمله المنصة لاستعلامات الخريطة حين يكون "
+        "متاحاً، وتعود تلقائياً إلى آلية بديلة عند غيابه. في بيئة التطوير نشغّل PostgreSQL مع PostGIS في حاوية "
+        "Docker على المنفذ 5433، بينما تبقى قاعدة النشر منفصلة تماماً.",
+    )
+
+    add_heading_rtl(doc, "2.3.9  الأعداد العشرية الدقيقة Decimal", 3)
+    add_para(
+        doc,
+        "الأعداد في JavaScript ثنائية بفاصلة عائمة، فيعطي 0.1 + 0.2 القيمة 0.30000000000000004. هذا مقبول في "
+        "الرسوم لكنه غير مقبول في كلفة إصلاح ستُعتمد مالياً. لذلك ينفّذ الخادم حساب التقدير بالنوع Decimal بدقة 48 "
+        "خانة، ويقرّب كل بند إلى منزلتين بطريقة HALF_UP قبل الجمع، فيطابق الإجمالي ما يحسبه المحاسب يدوياً.",
     )
 
     add_heading_rtl(doc, "2.4  تقنيات الرؤية الحاسوبية", 2, bookmark="bm_s2_4")
@@ -872,18 +984,23 @@ def build():
     chapter_title(doc, "الفصل الثالث   —   متطلبات النظام وتوصيفه", bookmark="bm_ch3")
 
     add_heading_rtl(doc, "3.1  المتطلبات الوظيفية (Functional Requirements)", 2, bookmark="bm_s3_1")
-    add_para(doc, "حددنا المتطلبات وفق الأدوار الأربعة كما يلي:")
+    add_para(doc, "حددنا المتطلبات وفق الأدوار الفعلية في النظام كما يلي:")
 
-    add_heading_rtl(doc, "3.1.1  متطلبات المواطن / المقيم", 3)
+    add_heading_rtl(doc, "3.1.1  متطلبات المُبلِّغ (مواطن / مقيم)", 3)
     add_list(
         doc,
         [
-            "إنشاء حساب وتسجيل الدخول والخروج وتجديد الجلسة.",
-            "إنشاء بلاغ مسودة (عنوان، إحداثيات، نوع عقار، وصف، مستوى ضرر).",
-            "إضافة صور وحذفها ضمن السياسة.",
-            "إرسال البلاغ ومتابعة حالته ورؤيته على الخريطة ضمن بلاغاته.",
-            "طلب التقييم الآلي وتطبيق المستوى المقترح.",
-            "تعديل المرفوض وإعادة الإرسال.",
+            "إنشاء حساب وتسجيل الدخول والخروج، مع تجديد الجلسة تلقائياً.",
+            "إنشاء بلاغ عبر معالج من سبع خطوات: العقار، الغرف والمرافق، الغرف المتضررة، الصور والتحليل، "
+            "الأضرار والقياس، تكلفة الإصلاح، المراجعة والإرسال.",
+            "تحديد موقع العقار بالنقر على الخريطة أو من موقع الجهاز، وإدخال تفاصيل اختيارية: المحافظة والحي "
+            "والمساحة وعدد الطوابق وسنة البناء ونوع الإكساء وسبب الضرر وتاريخه.",
+            "إضافة الغرف والمرافق بأبعادها وأبوابها ونوافذها، وتحديد حالة كل غرفة وإمكانية الوصول إليها.",
+            "رفع حتى عشر صور، وربط كل صورة بغرفة وعنصر، وطلب تقييم آلي يقترح مستوى الضرر ويكشف العيوب.",
+            "تأكيد الأضرار المكتشفة آلياً أو إضافتها يدوياً مع العنصر والشدة وطريقة القياس والكمية.",
+            "الاطلاع على تقدير كلفة الإصلاح وحصر المواد والأجور قبل الإرسال.",
+            "حفظ المسودة على الجهاز مع الصور أو في الحساب، واستكمالها لاحقاً.",
+            "إرسال البلاغ ومتابعة حالته على القائمة والخريطة، وتعديل البلاغ المعاد وإعادة إرساله.",
         ],
     )
 
@@ -891,12 +1008,13 @@ def build():
     add_list(
         doc,
         [
-            "استعراض كل البلاغات وتصفيةها (حالة، مستوى، نوع، فترة، رمز).",
-            "فتح بلاغ مُرسَل → قيد المراجعة.",
-            "اعتماد أو رفض مع سبب أو تعديل مع سجل.",
-            "تشغيل التقييم الآلي.",
-            "إدارة المستخدمين والمنظمات.",
-            "عرض الإحصاءات والمساعدات.",
+            "استعراض كل البلاغات وتصفيتها حسب الحالة والمستوى والنوع والفترة والرمز.",
+            "فتح البلاغ المُرسَل للمراجعة، ثم اعتماده أو رفضه مع السبب أو تعديله، مع حفظ كل قرار في سجل المراجعة.",
+            "تعديل قياسات التقدير وعمليات الإصلاح والتكاليف العامة مع ذكر السبب، فيُنشأ إصدار تقدير جديد.",
+            "الاعتماد المالي لآخر إصدار مكتمل التسعير بعد اعتماد البلاغ.",
+            "إدارة كتالوج المواد وأجور العمل وقواعد الإصلاح بإصدارات لا تُعدَّل.",
+            "متابعة البلاغات المحالة للمراجعة الهندسية.",
+            "إدارة المستخدمين والمنظمات، وعرض الإحصاءات والمساعدات.",
         ],
     )
 
@@ -904,8 +1022,9 @@ def build():
     add_list(
         doc,
         [
-            "استعراض البلاغات المعتمدة فقط.",
-            "تسجيل مساعدة على بلاغ معتمد وتحديث حالتها.",
+            "استعراض البلاغات المعتمدة فقط على القائمة والخريطة.",
+            "تسجيل توزيع مساعدة على بلاغ معتمد وتحديث حالته: مخطط، قيد التنفيذ، مُسلَّم، ملغى.",
+            "تسجيل القيمة الإجمالية للمساعدة وكميات المواد المقدّمة لحساب تغطيتها لكلفة الإصلاح المعتمدة.",
             "عرض الإحصاءات المتاحة للمنظمة.",
         ],
     )
@@ -915,18 +1034,23 @@ def build():
         doc,
         [
             "الأداء: استجابة واجهة مقبولة، واستدلال رؤية لا يُسقط بقية الخدمة.",
-            "الأمان: bcryptjs، JWT، بصمات التحديث، RBAC على الخادم.",
+            "الأمان: bcryptjs، JWT، بصمات التحديث، وصلاحيات الأدوار على الخادم لا على الواجهة وحدها.",
+            "الدقة الحسابية: حساب الكلفة بأعداد عشرية دقيقة وتقريب كل بند لمنزلتين بطريقة HALF_UP.",
+            "قابلية التتبع: كل تغيير على الكتالوج أو التقدير إصدار جديد بمنفّذه وتاريخه، ولا يُعدَّل إصدار سابق.",
+            "التحقق المزدوج: مخططات Zod نفسها تتحقق من البيانات في الواجهة وفي الخادم.",
+            "العمل في ظروف الميدان: حفظ المسودة والصور على الجهاز في IndexedDB.",
             "التوسعية: وحدات NestJS وحزمة shared.",
-            "سهولة الاستخدام: واجهة عربية RTL ورسائل واضحة.",
-            "الاعتمادية: حالات UNAVAILABLE/FAILED للرؤية.",
-            "التوافق: المتصفحات الحديثة الرئيسية.",
+            "سهولة الاستخدام: واجهة عربية RTL بنظام تصميم موحّد ورسائل خطأ تظهر حيث ينظر المستخدم.",
+            "الاعتمادية: حالات UNAVAILABLE/FAILED للرؤية، وإجمالي «غير متاح» بدل رقم ناقص.",
+            "التوافق: المتصفحات الحديثة الرئيسية على الحاسب والجوال.",
         ],
     )
 
     add_heading_rtl(doc, "3.3  توصيف النظام", 2, bookmark="bm_s3_3")
     add_para(
         doc,
-        "النظام Client–Server داخل مستودع واحد: React، NestJS، shared، PostgreSQL، وملف ONNX للرؤية.",
+        "النظام Client–Server داخل مستودع واحد: واجهة React، وخادم NestJS، وحزمة shared للعقود والحسابات "
+        "الهندسية، وقاعدة PostgreSQL، وملف ONNX لنموذج الرؤية.",
     )
 
     add_heading_rtl(doc, "3.3.1  الأدوار والصلاحيات", 3)
@@ -936,15 +1060,17 @@ def build():
         [
             [
                 "مواطن / مقيم",
-                "إنشاء بلاغاته وتعديل المسودة/المرفوض، الصور، الإرسال، التقييم، الخريطة الخاصة به.",
+                "إنشاء بلاغاته بالمعالج، مسح الغرف وقياس الأضرار، الصور والتقييم الآلي، معاينة الكلفة، المسودات، "
+                "الإرسال، ومتابعة بلاغاته على القائمة والخريطة.",
             ],
             [
                 "مشرف",
-                "كل البلاغات، المراجعة، إدارة المستخدمين والمنظمات، الإحصاء، الاطلاع على المساعدات.",
+                "كل البلاغات، المراجعة، تعديل التقدير واعتماده مالياً، كتالوج المواد والأجور والقواعد، الإحالات "
+                "الهندسية، المستخدمون والمنظمات، الإحصاء، والاطلاع على المساعدات.",
             ],
             [
                 "منظمة",
-                "البلاغات المعتمدة فقط، إنشاء المساعدات وتحديثها، الإحصاءات.",
+                "البلاغات المعتمدة فقط، إنشاء التوزيعات وتحديثها، تسجيل قيمتها وكمياتها، والإحصاءات.",
             ],
         ],
         "الأدوار والصلاحيات الرئيسية",
@@ -960,12 +1086,15 @@ def build():
             ["RefreshSession", "userId, tokenHash, expiresAt", "جلسات التحديث"],
             ["Organization", "name, contactEmail, contactPhone, isActive", "جهات الإغاثة"],
             ["Property", "address, lat, lng, propertyType", "العقار والموقع"],
-            ["Report", "referenceCode, status, damageLevel, description…", "البلاغ ودورة حياته"],
+            ["Report", "referenceCode, status, damageLevel, description", "البلاغ ودورة حياته"],
             ["Image", "reportId, storageKey, mimeType, sizeBytes", "صور البلاغ"],
             ["VisionAssessment", "status, suggestedLevel, confidence, findings", "التقييم الآلي"],
             ["ReviewLog", "action, before, after, note", "سجل المراجعة"],
             ["AidDistribution", "aidType, status, organizationId, reportId", "المساعدات"],
             ["ReportCounter", "year, last", "عداد رمز المرجع"],
+            ["CostEstimate", "reportId, version, survey, result, approvedBy, stale", "إصدارات تقدير كلفة الإصلاح"],
+            ["RepairRevision", "code, version, entry, actorId", "إصدارات المواد والأجور وقواعد الإصلاح"],
+            ["AidAllocation", "aidId, details", "قيمة التوزيع وكمياته لحساب التغطية"],
         ],
         "بنية جداول قاعدة البيانات",
         "3.2",
@@ -979,7 +1108,9 @@ def build():
             ["AuthModule", "POST register/login/refresh/logout — GET me"],
             ["UsersModule", "GET/POST /users — PATCH /users/:id"],
             ["OrganizationsModule", "GET/POST /organizations — PATCH /:id"],
-            ["ReportsModule", "قائمة، إنشاء، تعديل، submit، assess، review، images، map"],
+            ["ReportsModule", "قائمة، إنشاء مع survey، preview، تعديل، submit، assess، review، images، map"],
+            ["RepairModule", "GET catalog, currencies — POST catalog, preview — GET/POST /repairs/:id — "
+             "POST /repairs/:id/approve — GET engineering/queue — POST aid/:aidId"],
             ["AidModule", "GET/POST /aid — PATCH /aid/:id"],
             ["StatsModule", "GET /stats/overview"],
             ["Health", "GET /api/health"],
@@ -988,27 +1119,259 @@ def build():
         "3.3",
     )
 
-    add_heading_rtl(doc, "3.4  النتائج المحققة", 2, bookmark="bm_s3_4")
+    # ---------- 3.4 Use case diagram ----------
+    add_heading_rtl(doc, "3.4  مخطط حالات الاستخدام (Use Case Diagram)", 2, bookmark="bm_s3_4")
+    add_para(
+        doc,
+        "يلخّص مخطط حالات الاستخدام في الشكل 3.1 ما يستطيع كل فاعل أن يفعله بالنظام. رسمناه وفق ترميز UML: "
+        "الفاعل شكل بشري خارج حدود النظام، وحالة الاستخدام شكل بيضوي داخل المستطيل الذي يمثّل منصة سجل الأضرار، "
+        "والخط المتصل يعني أن الفاعل يبدأ الحالة أو يشارك فيها. استخرجنا الفاعلين والحالات من حرّاس الصلاحيات "
+        "الفعلية في الخادم (Roles) لا من الواجهة، حتى يطابق المخطط ما يسمح به النظام فعلاً.",
+    )
+    add_figure(doc, UML / "usecase.png", "3.1", "مخطط حالات الاستخدام لمنصة سجل الأضرار", width_cm=15.7)
+    add_heading_rtl(doc, "3.4.1  الفاعلون والتعميم", 3)
+    add_para(
+        doc,
+        "«المستخدم» فاعل مجرّد يمثّل أي حساب مسجّل، ويرث منه المُبلِّغ والمشرف والمنظمة؛ يدل على ذلك سهم التعميم "
+        "ذو الرأس المثلث المفرغ. لهذا تظهر حالة «تسجيل الدخول وتجديد الجلسة» مرة واحدة بدل تكرارها لكل دور. "
+        "والمُبلِّغ بدوره تعميم للمواطن والمقيم لأن للدورين الصلاحيات نفسها في الإبلاغ. أما نموذج الرؤية YOLOv8 "
+        "ففاعل ثانوي من نوع «system»: لا يبدأ أي حالة، بل يستدعيه النظام لتنفيذ «كشف الأضرار آلياً من الصور».",
+    )
+    add_heading_rtl(doc, "3.4.2  علاقات التضمين والمجموعات", 3)
+    add_para(
+        doc,
+        "يعني السهم المتقطع «include» أن الحالة الأساسية تنفّذ الحالة المضمّنة دائماً. إنشاء البلاغ يتضمن تحديد "
+        "الموقع لأنه شرط للانتقال من الخطوة الأولى. تسجيل الأضرار وتعديل التقدير يتضمنان حساب الكلفة لأن الخادم "
+        "يعيد الحساب عند كل تغيير. رفع الصور يتضمن الكشف الآلي عند طلب التقييم. وضعنا الحالات المشتركة في العمود "
+        "الأوسط حتى يصل إليها أكثر من فاعل؛ فحساب التقدير يخدم المُبلِّغ والمشرف معاً.",
+    )
+    add_para(
+        doc,
+        "وزّعنا الحالات على مجموعات تقابل مسؤوليات الأدوار: «البلاغ وتقدير الإصلاح» للمُبلِّغ، و«المراجعة "
+        "والإدارة» للمشرف، و«المساعدات والإحصاء» للمنظمة مع مشاركة المشرف في المتابعة والإحصاء. يصف الجدول 3.4 "
+        "أهم الحالات بشروطها المسبقة ونتائجها.",
+    )
+    add_table(
+        doc,
+        ["حالة الاستخدام", "الفاعل", "الشرط المسبق", "النتيجة"],
+        [
+            ["إنشاء بلاغ عبر المعالج", "المُبلِّغ", "حساب مسجّل وموقع محدد", "بلاغ «مُرسل» أو «مسودة» برمز RPT-سنة-رقم"],
+            ["تسجيل الأضرار وقياسها", "المُبلِّغ", "غرفة حالتها «متضررة»", "ضرر مؤكد بقياس وشدة يدخل في التقدير"],
+            ["كشف الأضرار آلياً", "نظام الرؤية", "صورة واحدة على الأقل", "مستوى مقترح وصناديق كشف ونسبة ثقة"],
+            ["مراجعة البلاغ", "المشرف", "بلاغ مُرسل", "اعتماد أو رفض مع السبب أو تعديل، وسجل في ReviewLog"],
+            ["تعديل التقدير بإصدار جديد", "المشرف", "بلاغ مُرسل أو قيد المراجعة أو معتمد", "إصدار تقدير جديد مع سببه"],
+            ["الاعتماد المالي للتقدير", "المشرف", "بلاغ معتمد وتقدير مكتمل التسعير", "تقدير معتمد باسم المعتمد وتاريخه"],
+            ["إدارة المواد والأجور والقواعد", "المشرف", "—", "إصدار جديد في الكتالوج دون تعديل السابق"],
+            ["تسجيل توزيع مساعدة", "المنظمة", "بلاغ معتمد", "توزيع بحالة «مخطط»"],
+            ["تسجيل قيمة المساعدة وتغطيتها", "المنظمة", "توزيع يخص منظمتها", "نسبة تغطية الكلفة والمتبقي من المواد"],
+        ],
+        "وصف مختصر لحالات الاستخدام الرئيسية",
+        "3.4",
+    )
+
+    # ---------- 3.5 ERD ----------
+    add_heading_rtl(doc, "3.5  مخطط الكيانات والعلاقات (ERD)", 2, bookmark="bm_s3_5")
+    add_para(
+        doc,
+        "يمثّل مخطط الكيانات والعلاقات في الشكل 3.2 البنية الفعلية لقاعدة البيانات كما يعرّفها ملف schema.prisma. "
+        "كل مستطيل جدول يضم أسماء الحقول وأنواعها، مع PK للمفتاح الأساسي وFK للمفتاح الأجنبي وUK للحقل الفريد. "
+        "تتبع الخطوط ترميز «قدم الغراب»: الخطان العموديان يعنيان «واحد بالضبط»، والدائرة مع الخط «صفر أو واحد»، "
+        "والدائرة مع الشوكة «صفر أو أكثر».",
+    )
+    add_figure(doc, UML / "erd.png", "3.2", "مخطط الكيانات والعلاقات لقاعدة بيانات المنصة", width_cm=15.7)
+    add_heading_rtl(doc, "3.5.1  البلاغ وما يرتبط به", 3)
+    add_para(
+        doc,
+        "قلب النموذج جدول Report. يرتبط كل بلاغ بعقار واحد (Property) يحمل العنوان والإحداثيات ونوع العقار، "
+        "وبالمستخدم الذي قدّمه، وقد يرتبط بالمشرف الذي راجعه؛ لذلك تظهر بين User وReport علاقتان: مرة كمقدّم "
+        "ومرة كمراجع. للبلاغ صور كثيرة (Image)، وتقييم آلي واحد على الأكثر (VisionAssessment) بحقل reportId فريد، "
+        "وسجل مراجعة (ReviewLog) يحفظ حالة البلاغ قبل القرار وبعده بصيغة JSON. أما ReportCounter فجدول مستقل "
+        "يولّد الرقم التسلسلي لرمز البلاغ لكل سنة داخل معاملة واحدة.",
+    )
+    add_heading_rtl(doc, "3.5.2  المساعدات وجداول الفكرة الجديدة", 3)
+    add_para(
+        doc,
+        "توظّف المنظمة (Organization) مستخدمين وتنفّذ توزيعات (AidDistribution) على البلاغات. أضفنا AidAllocation "
+        "بعلاقة واحد لواحد مع التوزيع، ومفتاحه الأساسي هو نفسه مفتاح التوزيع (PK, FK)، ويحفظ قيمة المساعدة وعملتها "
+        "وكميات المواد المقدّمة. ويحفظ CostEstimate إصدارات تقدير الإصلاح لكل بلاغ؛ الزوج (reportId, version) فريد، "
+        "وكل إصدار يحمل بيانات المسح كاملة (survey) ونتيجة الحساب (result) وسبب الإصدار ومن اعتمده. أما "
+        "RepairRevision فيحفظ كتالوج المواد والأجور وقواعد الإصلاح كإصدارات متتالية لكل رمز؛ الزوج (code, version) "
+        "فريد ولا يُحذف إصدار قديم، فيبقى كل تقدير سابق قابلاً للتفسير بالأسعار التي حُسب بها.",
+    )
+    add_para(
+        doc,
+        "الخطوط المتقطعة مراجع منطقية: actorId وapprovedBy معرّفات مستخدمين محفوظة كقيم عادية لا كمفاتيح أجنبية، "
+        "حتى لا يمنع حذف مستخدم أو تعطيله بقاء سجل التدقيق.",
+    )
+    add_heading_rtl(doc, "3.5.3  لماذا JSONB لبيانات المسح؟", 3)
+    add_para(
+        doc,
+        "بنية الغرف والأضرار عميقة ومتغيرة: غرف، وفتحات، وأضرار، وقياسات، وصور مرتبطة، وكشف آلي أصلي. وهي تُقرأ "
+        "وتُحفظ دائماً كوحدة واحدة مع إصدار التقدير. لذلك حفظناها في عمود JSONB واحد بدل عشرات الجداول، وضمنّا "
+        "سلامتها بمخطط Zod مشترك يتحقق منه الخادم قبل الحفظ. يوضح الشكل 3.3 البنية المنطقية لهذه البيانات.",
+    )
+    landscape_figure(doc, UML / "survey.png", "3.3", "النموذج المنطقي لمسح الغرف وتقدير الإصلاح داخل أعمدة JSONB")
+    add_para(
+        doc,
+        "يجمع Survey معلومات العقار الإضافية والعملة والتكاليف العامة (النقل، إزالة الأنقاض، أخرى)، ويضم غرفاً "
+        "(Room) لكل منها أبعادها وفتحاتها (Opening) وأضرارها (Damage). يحفظ الضرر مصدره: يدوي، أو كشف آلي مؤكد، "
+        "أو معدّل من المراجع، ويحتفظ بنسخة من الكشف الأصلي دليلاً. يرتبط الضرر بقاعدة إصلاح (RepairRule) لها بنود "
+        "(RuleLine) يشير كل منها برمزه إلى سعر مادة أو أجرة (Rate). وينتج الحساب Quote فيه بنود مسعّرة (QuoteLine) "
+        "وقائمة بالمعطيات الناقصة وأخرى بالإحالات الهندسية.",
+    )
+
+    # ---------- 3.6 The new idea ----------
+    add_heading_rtl(doc, "3.6  الفكرة الجديدة: مسح الغرف وتقدير كلفة الإصلاح", 2, bookmark="bm_s3_6")
+    add_heading_rtl(doc, "3.6.1  الدافع", 3)
+    add_para(
+        doc,
+        "كان البلاغ في الإصدار الأول يجيب عن سؤال «هل يوجد ضرر وما مستواه؟». لكن الجهة المانحة تسأل سؤالاً آخر: "
+        "«كم يكلّف الإصلاح، وما المواد اللازمة؟». مستوى الضرر وحده لا يكفي لتخصيص المساعدة؛ فشقّ بطول متر في "
+        "غرفة صغيرة يختلف عن تقشّر يغطي جداراً كاملاً. لذلك أضفنا طبقة جديدة تنقل البلاغ من وصف عام إلى مسح للغرف "
+        "وقياس لكل ضرر، ثم تحوّل القياسات إلى حصر كميات مسعّر (Bill of Quantities) قابل للمراجعة والاعتماد، "
+        "وتربطه أخيراً بالمساعدات المقدّمة.",
+    )
+    add_heading_rtl(doc, "3.6.2  هندسة الغرفة", 3)
+    add_para(
+        doc,
+        "يدخل المُبلِّغ طول الغرفة وعرضها وارتفاعها، أو مساحتها مباشرة، مع عدد الأبواب والنوافذ وأبعادها. يحسب "
+        "النظام المساحات المرجعية بالمعادلات في الجدول 3.5، والأمثلة لغرفة أبعادها 5 × 4 × 3 م فيها باب 0.9 × 2.1 م "
+        "ونافذتان 1.2 × 1.4 م، وهي الغرفة التي اختبرنا بها المعالج.",
+    )
+    add_table(
+        doc,
+        ["القيمة", "المعادلة", "المثال"],
+        [
+            ["مساحة الأرضية والسقف", "الطول × العرض، أو المساحة المدخلة", "5 × 4 = 20 م²"],
+            ["المحيط", "ضعف مجموع الطول والعرض", "2 × (5 + 4) = 18 م"],
+            ["مساحة الجدران الإجمالية", "المحيط × الارتفاع", "18 × 3 = 54 م²"],
+            ["مساحة الفتحات", "مجموع (العدد × العرض × الارتفاع)", "1.89 + 3.36 = 5.25 م²"],
+            ["صافي الجدران", "الإجمالية − الفتحات", "54 − 5.25 = 48.75 م²"],
+            ["الحجم", "المساحة × الارتفاع", "20 × 3 = 60 م³"],
+            ["مساحة جدار واحد", "طوله × الارتفاع − فتحاته المحددة عليه", "الجدار الأول: 5 × 3 = 15 م²"],
+        ],
+        "معادلات هندسة الغرفة مع مثال محسوب",
+        "3.5",
+    )
+    add_para(
+        doc,
+        "يمثّل الجداران الأول والثالث الطول، والثاني والرابع العرض. مساحة الجدار الواحد حدّ أعلى لمجموع أضراره؛ "
+        "فإن تجاوزته الأضرار المدخلة أحال النظام الحالة إلى مراجعة هندسية بدل أن يسعّر رقماً مستحيلاً.",
+    )
+    add_heading_rtl(doc, "3.6.3  تسجيل الضرر وقياسه", 3)
+    add_para(
+        doc,
+        "لكل ضرر عنصر (أحد الجدران الأربعة، السقف، الأرضية، الباب، النافذة، العمود، الجسر، التمديدات…) ونوع وشدة "
+        "وطريقة قياس: طول × عرض أو مساحة مباشرة (م²)، أو طول (م)، أو حجم (م³)، أو عدد (قطعة). لا يدخل الضرر "
+        "الحساب إلا بعد أن يؤكد المستخدم القياس والشدة. ولا تُستعمل مساحة صندوق الكشف أو نسبة الثقة قياساً أبداً؛ "
+        "فالكشف الآلي يقترح النوع والشدة والعنصر فقط، والكمية يقيسها إنسان. يقترح حقل «نوع الضرر» أصناف النموذج "
+        "وأنواع القواعد الموجودة في الكتالوج، فتقلّ الأخطاء الإملائية التي تمنع المطابقة.",
+    )
+    add_heading_rtl(doc, "3.6.4  كتالوج المواد والأجور وقواعد الإصلاح", 3)
+    add_para(
+        doc,
+        "يتكون الكتالوج من ثلاثة أنواع من البنود: المادة (رمز، وحدة، سعر، عملة، منطقة، تاريخ سريان، مصدر السعر)، "
+        "وأجرة العمل، وقاعدة الإصلاح التي تربط نوع ضرر وعنصراً وشدّات ووحدة قياس بمجموعة بنود، لكل بند معامل "
+        "استهلاك لكل وحدة ونسبة هدر. كل حفظ ينشئ إصداراً جديداً للرمز نفسه، ويُختار عند الحساب الإصدار الساري "
+        "بتاريخ اليوم مع تفضيل سعر المنطقة على السعر العام.",
+    )
+    add_para(
+        doc,
+        "عند المطابقة يجب أن يتطابق النوع والوحدة وأن تشمل القاعدة الشدة المؤكدة ونوع الإكساء إن حُدد. ولأن ترميم "
+        "الشق مثلاً لا يختلف بين جدار وآخر، تنطبق القاعدة المكتوبة لأي جدار على الجدران الأربعة، مع تفضيل قاعدة "
+        "مكتوبة للجدار نفسه إن وُجدت، ولا تنطبق أبداً على السقف أو الأرضية. إن طابقت الضرر أكثر من قاعدة يختار "
+        "المستخدم إحداها، وإن لم تطابقه أي قاعدة يظهر السبب في قائمة النواقص.",
+    )
+    add_heading_rtl(doc, "3.6.5  خوارزمية الحساب", 3)
+    add_para(doc, "يلخّص الشكل 3.4 مراحل تحويل أبعاد الغرفة وقياسات الأضرار إلى إجمالي معتمد وتغطية للمساعدات.")
+    add_figure(doc, UML / "cost-flow.png", "3.4", "مراحل حساب تقدير كلفة الإصلاح", width_cm=15.7)
+    add_para(
+        doc,
+        "تكلفة بند المادة = الكمية المؤكدة × معامل الاستهلاك × (1 + نسبة الهدر ÷ 100) × سعر الوحدة؛ وتكلفة بند "
+        "الأجرة = كمية العمل × أجرة الوحدة. يُقرَّب كل بند إلى منزلتين بطريقة HALF_UP ثم يُجمع للضرر فالغرفة، ثم "
+        "تُجمع المواد والأجور ويُضاف النقل وإزالة الأنقاض والتكاليف الأخرى مرة واحدة. البند المشترك بين أضرار "
+        "مجموعة عمل واحدة يُحسب مرة واحدة. لا يحوّل النظام بين العملات؛ كل البنود بعملة التقدير، وإن لم تتوفر "
+        "أسعار بالعملة المختارة يختار المعالج تلقائياً العملة التي لها أسعار ويُعلم المستخدم بذلك.",
+    )
+    add_para(
+        doc,
+        "حالة النتيجة واحدة من ثلاث: ESTIMATED إذا اكتمل كل شيء، وINCOMPLETE إذا نقص قياس أو سعر أو قاعدة مع قائمة "
+        "مفصّلة بما ينقص، وENGINEERING إذا وُجدت إحالة هندسية. في الحالتين الأخيرتين يبقى الإجمالي «غير متاح» "
+        "عمداً، لأن رقماً ناقصاً قد يُفهم على أنه الكلفة الكاملة.",
+    )
+    add_heading_rtl(doc, "3.6.6  السلامة والإحالة الهندسية", 3)
+    add_para(
+        doc,
+        "لا يسعّر النظام ما قد يمس السلامة الإنشائية: الشق العميق، وتقشر الخرسانة، والأضرار على الأعمدة والجسور، "
+        "والشدة الحرجة، والأنواع التي تذكر الإنشاء أو الهبوط أو الانهيار أو الأساسات، إضافة إلى القواعد المعلَّمة "
+        "بأنها تتطلب مهندساً. تُحال هذه الحالات إلى طابور «الإحالات الهندسية» لدى المشرف. ولا يملك المشرف الإداري "
+        "صلاحية إغلاقها باعتماد هندسي؛ فالقرار الإنشائي يبقى لمهندس مختص.",
+    )
+    add_heading_rtl(doc, "3.6.7  الإصدارات والاعتماد وتغطية المساعدات", 3)
+    add_para(
+        doc,
+        "كل حفظ للتقدير ينشئ إصداراً جديداً لا يُعدَّل، يحمل سببه ومُعدّه. ويُرفض الحفظ إذا بُني على إصدار قديم، "
+        "فلا يكتب مستخدم فوق تعديل زميله دون أن يعلم. بعد اعتماد البلاغ يعتمد المشرف آخر إصدار مكتمل التسعير "
+        "مالياً، ويعيد الخادم الحساب لحظة الاعتماد؛ فإن تغيّرت الأسعار منذ الحساب يُعلَّم الإصدار بأنه قديم (stale) "
+        "ويُطلب حساب جديد بدل اعتماد رقم لم يعد صحيحاً.",
+    )
+    add_para(
+        doc,
+        "من جهة المنظمة تُسجَّل قيمة كل توزيع وكميات مواده. يحسب النظام نسبة التغطية من التوزيعات المسلَّمة فقط "
+        "وبعملة التقدير نفسها، ويعرض المتبقي من كل مادة في حصر الكميات. وإذا غابت القيمة أو اختلفت العملة تُعرض "
+        "الكميات وتُحجب النسبة بدل تخمينها. وترى كل منظمة تغطية توزيعاتها وحدها.",
+    )
+    add_heading_rtl(doc, "3.6.8  مثال تطبيقي", 3)
+    add_para(
+        doc,
+        "أنشأنا أثناء الاختبار البلاغ RPT-2026-00008 بغرفتين. في «الصالون» (5 × 4 × 3 م) شقّ بسيط على الجدار الأول "
+        "طوله 2.5 م بشدة منخفضة أُدخل يدوياً، وفي «المطبخ» تفتّت سطحي في السقف مساحته 3 م² بشدة متوسطة كشفه النموذج "
+        "وأكّده المستخدم. يبيّن الجدول 3.6 بنود الحصر كما حسبها الخادم بالدولار.",
+    )
+    add_table(
+        doc,
+        ["الضرر", "البند", "الكمية المطلوبة", "مع الهدر", "سعر الوحدة", "الكلفة"],
+        [
+            ["شق بسيط 2.5 م", "إسمنت (1.5 كغ/م، هدر 5٪)", "3.75 كغ", "3.9375 كغ", "0.15", "0.59"],
+            ["شق بسيط 2.5 م", "معجون جدران (0.4 كغ/م، هدر 10٪)", "1 كغ", "1.1 كغ", "0.60", "0.66"],
+            ["شق بسيط 2.5 م", "أجرة عامل لكل متر طولي", "2.5 م", "2.5 م", "1.50", "3.75"],
+            ["تفتت سطحي 3 م²", "مونة ترميم (12 كغ/م²، هدر 8٪)", "36 كغ", "38.88 كغ", "0.30", "11.66"],
+            ["تفتت سطحي 3 م²", "أجرة عامل لكل م²", "3 م²", "3 م²", "2.50", "7.50"],
+            ["الإجمالي", "مواد 12.91 + أجور 11.25", "", "", "", "24.16 USD"],
+        ],
+        "حصر الكميات المسعّر للبلاغ التجريبي RPT-2026-00008",
+        "3.6",
+    )
+    add_para(
+        doc,
+        "يوضح المثال أثر التقريب لكل بند: كلفة المونة الدقيقة 11.664 تُقرَّب إلى 11.66 قبل الجمع، فيطابق الإجمالي "
+        "مجموع الأسطر الظاهرة للمستخدم تماماً. تحققنا من الأرقام يدوياً فطابقت حساب الخادم.",
+    )
+
+    add_heading_rtl(doc, "3.7  النتائج المحققة", 2, bookmark="bm_s3_7")
     add_table(
         doc,
         ["المعيار", "النتيجة المحققة"],
         [
-            ["وحدات Backend", "مصادقة، مستخدمون، منظمات، بلاغات، رؤية، مساعدة، إحصاء، تخزين"],
-            ["جداول قاعدة البيانات", "10 كيانات بعلاقات Prisma"],
-            ["صفحات الواجهة الموثّقة بلقطات", "9 لقطات تغطي المواطن والمشرف والمنظمة"],
+            ["وحدات Backend", "مصادقة، مستخدمون، منظمات، بلاغات، رؤية، إصلاح وتقدير، مساعدة، إحصاء، تخزين"],
+            ["جداول قاعدة البيانات", "13 جدولاً بعلاقات Prisma، منها 3 جداول للتقدير والتغطية"],
+            ["مخطط حالات الاستخدام", "24 حالة استخدام، 6 فاعلين بشريين وفاعل نظام ثانوي"],
+            ["صفحات الواجهة الموثّقة بلقطات", "14 لقطة تغطي المواطن والمشرف والمنظمة ومعالج البلاغ"],
             ["الأدوار", "مواطن، مقيم، مشرف، منظمة"],
             ["أصناف الرؤية", "6 أصناف PECCD ثابتة مع تجميع متعدد الصور"],
             ["بيانات التدريب بعد الإثراء", "16161 صورة (12929 تدريب / 1616 تحقق / 1616 اختبار)"],
             ["النموذج النهائي المعتمد", "YOLOv8s → تصدير ONNX للمنصة"],
             ["أداء YOLOv8s النهائي", "mAP@0.5 ≈ 77.4٪ · Precision ≈ 77.4٪ · Recall ≈ 72.0٪"],
+            ["الاختبارات الآلية", "42 اختبار Jest ناجحاً، منها اختبارات حساب الكلفة ومطابقة القواعد"],
+            ["اختبار الواجهة", "12 سيناريو لإنشاء البلاغ، و10 مشكلات اكتُشفت وأُصلحت"],
             ["المصادقة", "JWT + bcryptjs + RefreshSession + RBAC"],
         ],
         "النتائج الكمية المحققة للمنصة والنموذج",
-        "3.4",
+        "3.7",
     )
 
-    # ---------- 3.5 Vision training narrative + figures ----------
-    add_heading_rtl(doc, "3.5  تطوير نموذج الرؤية الحاسوبية ونتائج التدريب", 2, bookmark="bm_s3_5")
+    # ---------- 3.8 Vision training narrative + figures ----------
+    add_heading_rtl(doc, "3.8  تطوير نموذج الرؤية الحاسوبية ونتائج التدريب", 2, bookmark="bm_s3_8")
     add_para(
         doc,
         "نقدّم في هذا القسم المسار التجريبي الكامل لتطوير كاشف الأضرار: من البيانات الأساسية، مرورًا بإثراء "
@@ -1017,7 +1380,7 @@ def build():
         "إعادة تعيين (remap) للأصناف المتوافقة فقط، والقرار النهائي في المنصة بقي بيد المشرف.",
     )
 
-    add_heading_rtl(doc, "3.5.1  مراحل تطوير النموذج", 3)
+    add_heading_rtl(doc, "3.8.1  مراحل تطوير النموذج", 3)
     add_para(
         doc,
         "مرّ التطوير بأربع مراحل متتابعة. المرحلة الأولى: تدريب أولي على مجموعة PECCD وحدها بنموذج YOLOv8n "
@@ -1027,7 +1390,7 @@ def build():
         "40 حقبة، ثم تصدير أفضل الأوزان إلى ONNX لدمجها في NestJS.",
     )
 
-    add_heading_rtl(doc, "3.5.2  مصادر البيانات وإعادة التعيين", 3)
+    add_heading_rtl(doc, "3.8.2  مصادر البيانات وإعادة التعيين", 3)
     add_para(
         doc,
         "بدأنا بـ PECCD (Mayya وآخرون) كمرجع تعريفي للأصناف الستة. ثم دمجنا مصادر إضافية عبر سكربت استيراد "
@@ -1049,7 +1412,7 @@ def build():
             ["CICS", "تعزيز multi_branched وsimple_crack", "مجلدات التصنيف → صناديق ضعيفة (2 و 1)"],
         ],
         "مصادر بيانات التدريب وإعادة التعيين إلى أصناف PECCD",
-        "3.5",
+        "3.8",
     )
     add_para(
         doc,
@@ -1057,7 +1420,7 @@ def build():
         "هذا التوسع هدف إلى معالجة ضعف الأصناف قليلة العينات دون إدخال أصناف جديدة إلى طبقة أعمال المنصة.",
     )
 
-    add_heading_rtl(doc, "3.5.3  نتائج الأداء عبر المراحل", 3)
+    add_heading_rtl(doc, "3.8.3  نتائج الأداء عبر المراحل", 3)
     add_para(
         doc,
         "يلخّص الجدول التالي تطوّر المقاييس الكلية (mAP@0.5 وPrecision وRecall) عبر التجارب الرئيسية. "
@@ -1073,7 +1436,7 @@ def build():
             ["4) النموذج النهائي", "YOLOv8s", "16161 صورة", "77.4٪", "77.4٪", "72.0٪"],
         ],
         "نتائج الأداء عبر مراحل تطوير النموذج",
-        "3.6",
+        "3.9",
     )
     add_para(
         doc,
@@ -1093,10 +1456,10 @@ def build():
             ["الكل", "77.4٪", "72.0٪", "77.4٪"],
         ],
         "نتائج YOLOv8s النهائية حسب كل صنف",
-        "3.7",
+        "3.10",
     )
 
-    add_heading_rtl(doc, "3.5.4  أشكال نتائج التدريب (YOLOv8s)", 3)
+    add_heading_rtl(doc, "3.8.4  أشكال نتائج التدريب (YOLOv8s)", 3)
     add_para(
         doc,
         "الأشكال التالية مأخوذة من مجلد تشغيل التدريب ml/runs/peccd-yolov8s بعد اكتمال 40 حقبة على العتاد المحلي "
@@ -1105,63 +1468,63 @@ def build():
 
     add_para(
         doc,
-        "الشكل 3.1 يجمع منحنيات الخسارة ومقاييس التحقق عبر الحقب. انخفاض خسائر الصندوق والتصنيف وتذبذب/تحسّن "
+        "الشكل 3.5 يجمع منحنيات الخسارة ومقاييس التحقق عبر الحقب. انخفاض خسائر الصندوق والتصنيف وتذبذب/تحسّن "
         "mAP يوضح أن التدريب استقر مع استمرار تحسّن طفيف قرب النهاية، وهو ما يبرّر اختيار أفضل نقطة تحقق (best.pt).",
     )
     add_figure(
         doc,
         ML_S / "results.png",
-        "3.1",
+        "3.5",
         "منحنيات التدريب والتحقق لنموذج YOLOv8s (خسارة ومقاييس mAP/Precision/Recall)",
         width_cm=15.0,
     )
 
     add_para(
         doc,
-        "الشكل 3.2 يعرض توزيع التسميات المكانية والأصناف داخل بيانات التدريب بعد الدمج. يساعد على فهم توازن "
+        "الشكل 3.6 يعرض توزيع التسميات المكانية والأصناف داخل بيانات التدريب بعد الدمج. يساعد على فهم توازن "
         "الأصناف ومواقع الصناديق، ويفسّر جزئيًا تفاوت الأداء بين صنف غني بالعينات وآخر أقل تمثيلًا.",
     )
     add_figure(
         doc,
         ML_S / "labels.jpg",
-        "3.2",
+        "3.6",
         "توزيع تسميات أصناف العيوب الستة في بيانات التدريب المدمجة",
     )
 
     add_para(
         doc,
-        "الشكل 3.3 مصفوفة التباس معيارية: الصفوف تمثل الحقيقة والأعمدة تمثل تنبؤ النموذج. القيم القريبة من "
+        "الشكل 3.7 مصفوفة التباس معيارية: الصفوف تمثل الحقيقة والأعمدة تمثل تنبؤ النموذج. القيم القريبة من "
         "القطر الرئيسي تعني تمييزًا جيدًا للصنف؛ أما الخلط بين أصناف الشقوق فيظهر كقيم خارج القطر، وهو متوقع "
         "بصريًا بسبب تشابه بعض أنماط التشقق.",
     )
     add_figure(
         doc,
         ML_S / "confusion_matrix_normalized.png",
-        "3.3",
+        "3.7",
         "مصفوفة الالتباس المعيارية لنموذج YOLOv8s على مجموعة التحقق",
     )
 
     add_para(
         doc,
-        "الشكل 3.4 منحنى Precision–Recall لكل صنف. المساحة تحت المنحنى ترتبط بـ mAP؛ الأصناف ذات المنحنى الأعلى "
+        "الشكل 3.8 منحنى Precision–Recall لكل صنف. المساحة تحت المنحنى ترتبط بـ mAP؛ الأصناف ذات المنحنى الأعلى "
         "(مثل الثقوب والتقشر والشق المتفرع في تجربتنا) تدل على توازن أفضل بين دقة الكشف والاستدعاء.",
     )
     add_figure(
         doc,
         ML_S / "BoxPR_curve.png",
-        "3.4",
+        "3.8",
         "منحنى Precision–Recall للكشف حسب الصنف (YOLOv8s)",
     )
 
     add_para(
         doc,
-        "الشكل 3.5 يوضح منحنى F1 عبر عتبات الثقة. يفيد لاختيار عتبة تشغيل ميدانية لاحقًا؛ في المنصة اعتمدنا "
+        "الشكل 3.9 يوضح منحنى F1 عبر عتبات الثقة. يفيد لاختيار عتبة تشغيل ميدانية لاحقًا؛ في المنصة اعتمدنا "
         "عتبة تجميع 0.35 داخل قاعدة الأعمال مع إبقاء الاعتماد البشري.",
     )
     add_figure(
         doc,
         ML_S / "BoxF1_curve.png",
-        "3.5",
+        "3.9",
         "منحنى F1 للكشف حسب الصنف عبر عتبات الثقة",
     )
 
@@ -1173,25 +1536,25 @@ def build():
     add_figure(
         doc,
         ML_S / "val_batch0_labels.jpg",
-        "3.6",
+        "3.10",
         "عينة من مجموعة التحقق: التسميات الحقيقية (Ground Truth)",
     )
     add_figure(
         doc,
         ML_S / "val_batch0_pred.jpg",
-        "3.7",
+        "3.11",
         "عينة من مجموعة التحقق: تنبؤات نموذج YOLOv8s",
     )
 
     add_para(
         doc,
-        "الشكل 3.8 عيّنة من دفعات التدريب (مع تعزيزات Ultralytics مثل الفسيفساء). يوضح تنوع المشاهد والأصناف "
+        "الشكل 3.12 عيّنة من دفعات التدريب (مع تعزيزات Ultralytics مثل الفسيفساء). يوضح تنوع المشاهد والأصناف "
         "التي يتعلّم منها النموذج أثناء التحسين.",
     )
     add_figure(
         doc,
         ML_S / "train_batch0.jpg",
-        "3.8",
+        "3.12",
         "عينة دفعة تدريب من مسار YOLOv8s مع تعزيزات البيانات",
     )
 
@@ -1210,184 +1573,209 @@ def build():
     )
 
     # ===================== CHAPTER 4 — SCREENSHOTS =====================
-    chapter_title(doc, "الفصل الرابع   —   القسم العملي — واجهات الموقع", bookmark="bm_ch4")
+    chapter_title(doc, "الفصل الرابع   —   القسم العملي — واجهات الموقع واختبارها", bookmark="bm_ch4")
 
     add_heading_rtl(doc, "4.1  نظرة عامة على الواجهات", 2, bookmark="bm_s4_1")
     add_para(
         doc,
-        "صمّمنا الواجهات بأسلوب RTL عربي موحّد: شريط جانبي داكن للتنقل حسب الدور، ومنطقة محتوى فاتحة للعمل. "
-        "اللقطات التالية أُخذت من تشغيل تحقق الواجهة (ui-smoke) بعد بذر بيانات تجريبية، وهي تمثّل الصفحات الفعلية "
-        "للمنصة لا نماذج تصميم منفصلة. نعرض لكل شكل: رقمها، ماذا تظهر، ولمن، وكيف تُستخدم في مسار العمل.",
+        "أعدنا تصميم الواجهة كاملة بنظام تصميم موحّد: ألوان دلالية ثابتة (لون أساسي نيلي، وذهبي للتنبيه، "
+        "وأحمر للخطر)، وبطاقات بحواف وظلال موحّدة، وحقول وأزرار وشارات من مكوّن واحد مشترك، وشريط جانبي داكن "
+        "بأيقونات يميّز الصفحة الحالية. الواجهة عربية من اليمين إلى اليسار بالكامل، وتتكيف مع شاشات الجوال "
+        "بقائمة منسدلة.",
+    )
+    add_para(
+        doc,
+        "التُقطت اللقطات التالية آلياً بأداة Playwright من تشغيل فعلي للنظام على قاعدة بيانات تجريبية، بعد "
+        "تسجيل الدخول بكل دور وتعبئة معالج البلاغ كما يفعل المستخدم. يربط الجدول 4.1 كل شكل بدوره ومساره.",
     )
     add_table(
         doc,
         ["الشكل", "الملف المصدري", "الدور", "المسار / الاستخدام"],
         [
             ["4.1", "01-citizen-reports.png", "مواطن", "/reports — متابعة بلاغاته"],
-            ["4.2", "02-citizen-report-assessment.png", "مواطن", "/reports/:id — تقييم الصور"],
-            ["4.3", "03-citizen-draft-editor.png", "مواطن", "/reports/:id — تعديل مسودة وإرسال"],
-            ["4.4", "04-citizen-map.png", "مواطن", "/map — العرض الجغرافي"],
-            ["4.5", "05-supervisor-aid.png", "مشرف", "/aid — الاطلاع على المساعدات"],
-            ["4.6", "06-supervisor-reports.png", "مشرف", "/reports — طابور المراجعة"],
-            ["4.7", "07-supervisor-review.png", "مشرف", "/reports/:id — اعتماد/رفض"],
-            ["4.8", "08-org-aid.png", "منظمة", "/aid — تسجيل توزيع"],
-            ["4.9", "09-org-stats.png", "منظمة", "/stats — لوحة الإحصاء"],
+            ["4.2", "02-citizen-report-detail.png", "مواطن", "/reports/:id — الصور والتقييم والتقدير"],
+            ["4.3", "03-wizard-property.png", "مواطن", "/reports/new — الخطوة 1"],
+            ["4.4", "04-wizard-rooms.png", "مواطن", "/reports/new — الخطوة 2"],
+            ["4.5", "05-wizard-photos-ai.png", "مواطن", "/reports/new — الخطوة 4"],
+            ["4.6", "06-wizard-damages.png", "مواطن", "/reports/new — الخطوة 5"],
+            ["4.7", "07-wizard-cost.png", "مواطن", "/reports/new — الخطوة 6"],
+            ["4.8", "08-citizen-map.png", "مواطن", "/map — العرض الجغرافي"],
+            ["4.9", "09-supervisor-reports.png", "مشرف", "/reports — طابور المراجعة"],
+            ["4.10", "10-supervisor-review.png", "مشرف", "/reports/:id — القرار"],
+            ["4.11", "11-supervisor-estimate.png", "مشرف", "/reports/:id — التقدير"],
+            ["4.12", "12-supervisor-catalog.png", "مشرف", "/admin/repairs — الكتالوج"],
+            ["4.13", "13-org-aid.png", "منظمة", "/aid — تسجيل توزيع"],
+            ["4.14", "14-org-stats.png", "منظمة", "/stats — لوحة الإحصاء"],
         ],
         "ربط لقطات الواجهة بالأدوار والمسارات",
         "4.1",
     )
 
-    # ---- Citizen ----
     add_heading_rtl(doc, "4.2  واجهات دور المواطن", 2, bookmark="bm_s4_2")
-
     add_heading_rtl(doc, "4.2.1  قائمة البلاغات", 3)
     add_para(
         doc,
-        "تُعدّ صفحة البلاغات نقطة المتابعة اليومية للمواطن. في الشكل 4.1 يظهر الشريط الجانبي بروابط الخريطة والبلاغات "
-        "وبلاغ جديد، مع هوية «مواطن تجريبي». أعلى الصفحة شريط تصفية: فترة زمنية، رمز البلاغ، نوع العقار، مستوى الضرر، "
-        "والحالة. الجدول يعرض الرمز (مثل RPT-2026-00008) والعنوان ومستوى الضرر بلون مميّز والحالة (مسودة / قيد المراجعة / "
-        "معتمد) ومقدّم البلاغ. الاستخدام: يفتح المواطن بلاغاً لمتابعة التقييم أو الإرسال أو معرفة نتيجة المراجعة.",
+        "صفحة البلاغات (الشكل 4.1) نقطة المتابعة اليومية للمواطن. أعلاها شريط تصفية حسب الحالة ومستوى الضرر "
+        "ونوع العقار والرمز والفترة، وتحته جدول يعرض رمز البلاغ وعدد صوره والعنوان ومستوى الضرر بشارة ملونة "
+        "والحالة. يفتح المواطن أي بلاغ لمتابعة التقييم أو نتيجة المراجعة.",
     )
-    add_figure(
-        doc,
-        SMOKE / "01-citizen-reports.png",
-        "4.1",
-        "صفحة قائمة البلاغات من حساب المواطن — تصفية ومتابعة الحالات",
-    )
-
-    add_heading_rtl(doc, "4.2.2  تفاصيل البلاغ والتقييم الآلي", 3)
+    add_figure(doc, SMOKE / "01-citizen-reports.png", "4.1", "قائمة البلاغات من حساب المواطن مع التصفية والشارات الملونة", width_cm=15.5)
+    add_heading_rtl(doc, "4.2.2  تفاصيل البلاغ", 3)
     add_para(
         doc,
-        "الشكل 4.2 هو أهم لقطة تقنية في مسار المواطن: تفاصيل بلاغ مسودة مع قسم «اقتراح النموذج». بعد الضغط على "
-        "«تقييم الصور» يجمع الخادم صور البلاغ، يشغّل نموذج YOLOv8 عبر ONNX، ثم يعيد ملخصاً عربياً (مثلاً: تفتت سطحي، "
-        "مستوى مقترح متوسط، ثقة حو 77٪، تغطية عيوب حو 55٪). على الصور تظهر صناديق الكشف مع تسمية الصنف ونسبة الثقة. "
-        "الاستخدام: يراجع المواطن الاقتراح قبل الإرسال، ويمكنه لاحقاً تطبيق المستوى المقترح على حقل الضرر. التقييم لا "
-        "يغيّر حالة الاعتماد؛ هو أداة مساعدة فقط.",
+        "تجمع صفحة التفاصيل (الشكل 4.2) معلومات البلاغ، وقسم «اقتراح النموذج» مع زر «تقييم الصور»، والصور مع "
+        "صناديق الكشف إن وُجدت، ثم قسم «الغرف وتقديرات الإصلاح» الذي يعرض سجل الإصدارات وتفاصيل العقار وملخص "
+        "المساحات والكلفة. التقييم الآلي أداة مساعدة لا تغيّر حالة الاعتماد.",
     )
-    add_figure(
-        doc,
-        SMOKE / "02-citizen-report-assessment.png",
-        "4.2",
-        "تفاصيل البلاغ مع اقتراح النموذج وصناديق الكشف على الصور",
-        width_cm=14.0,
-    )
-
-    add_heading_rtl(doc, "4.2.3  محرر المسودة والإرسال", 3)
+    add_figure(doc, SMOKE / "02-citizen-report-detail.png", "4.2", "تفاصيل البلاغ: اقتراح النموذج والصور وقسم الغرف وتقديرات الإصلاح", width_cm=15.5)
+    add_heading_rtl(doc, "4.2.3  معالج إنشاء البلاغ", 3)
     add_para(
         doc,
-        "الشكل 4.3 يكمل صفحة التفصيل من جهة التعديل: خريطة Leaflet لتحديد موقع العقار بالنقر، حقول العنوان ونوع العقار "
-        "والوصف ومستوى الضرر، زر «استخدام المستوى المقترح»، وإضافة صور، ثم «حفظ» أو «إرسال البلاغ». الاستخدام: يُكمّل "
-        "المواطن المسودة حتى تصبح جاهزة، ثم يرسلها فتنتقل إلى حالة مُرسَل لتظهر في طابور المشرف.",
+        "يقسم المعالج إنشاء البلاغ إلى سبع خطوات يظهر تقدمها في شريط مرقّم أعلى الصفحة، مع شريط أزرار ثابت "
+        "أسفلها للتنقل وزر «حفظ على هذا الجهاز» في كل خطوة. لا ينتقل المستخدم إلى الخطوة التالية قبل أن تصح "
+        "الحالية، وتظهر رسالة الخطأ في مكان يراه حتى لو ضغط الزر أسفل الصفحة.",
     )
-    add_figure(
+    add_para(
         doc,
-        SMOKE / "03-citizen-draft-editor.png",
-        "4.3",
-        "محرر المسودة مع الخريطة التفاعلية وأزرار الحفظ والإرسال",
-        width_cm=14.0,
+        "في الخطوة الأولى (الشكل 4.3) يحدد المستخدم موقع العقار بالنقر على الخريطة أو بزر «استخدام موقعي»، ثم "
+        "يدخل العنوان ونوع العقار ووصف الضرر، مع قسم اختياري لتفاصيل العقار الإضافية.",
     )
-
+    add_figure(doc, SMOKE / "03-wizard-property.png", "4.3", "معالج البلاغ، الخطوة الأولى: موقع العقار على الخريطة ومعلوماته الأساسية", width_cm=15.5)
+    add_para(
+        doc,
+        "في الخطوة الثانية (الشكل 4.4) يضيف الغرف والمرافق. لكل غرفة اسم ونوع وطول وعرض وارتفاع، وبطاقة "
+        "مستقلة للأبواب وأخرى للنوافذ بعددها وأبعادها والجدار الذي تقع عليه. يعرض النظام فوراً المساحة "
+        "والمحيط والجدران الإجمالية والصافية والحجم. وفي الخطوة الثالثة يحدد حالة كل غرفة: لم تُقيَّم، أو "
+        "سليمة ظاهرياً، أو متضررة، أو غير قابلة للوصول.",
+    )
+    add_figure(doc, SMOKE / "04-wizard-rooms.png", "4.4", "الخطوة الثانية: أبعاد الغرفة وأبوابها ونوافذها والمساحات المحسوبة", width_cm=15.5)
+    add_para(
+        doc,
+        "في الخطوة الرابعة (الشكل 4.5) يرفع حتى عشر صور ويطلب «تقييم الصور بالنموذج». يعيد الخادم المستوى "
+        "المقترح ونسبة الثقة وملخصاً عربياً للعيوب المكتشفة، ويربط المستخدم كل صورة بغرفة وعنصر حتى تظهر "
+        "اقتراحاتها عند الضرر المناسب.",
+    )
+    add_figure(doc, SMOKE / "05-wizard-photos-ai.png", "4.5", "الخطوة الرابعة: الصور والتحليل بالنموذج وربط كل صورة بغرفة وعنصر", width_cm=15.5)
+    add_para(
+        doc,
+        "في الخطوة الخامسة (الشكل 4.6) يؤكد الأضرار التي اقترحها النموذج فتُملأ حقولها تلقائياً، أو يضيف "
+        "ضرراً يدوياً: العنصر، ونوع الضرر من قائمة اقتراحات، والشدة، وطريقة القياس وكميته، ثم «أؤكد القياس». "
+        "يعرض النظام نسبة الضرر من مساحة العنصر، ويقترح عملية الإصلاح المطابقة من الكتالوج.",
+    )
+    add_figure(doc, SMOKE / "06-wizard-damages.png", "4.6", "الخطوة الخامسة: تسجيل ضرر وقياسه وتأكيده", width_cm=15.5)
+    add_para(
+        doc,
+        "في الخطوة السادسة (الشكل 4.7) يرى تقدير الكلفة: ملخص العقار والمساحات، وكلفة كل غرفة، وجدول حصر "
+        "المواد والأجور ببنوده وكمياته ونسب الهدر وأسعار الوحدات، والإجمالي. إذا لم تتوفر أسعار بالعملة "
+        "المختارة يختار المعالج العملة المسعّرة تلقائياً ويُعلم المستخدم بذلك. وفي الخطوة السابعة يراجع ملخص "
+        "البلاغ قبل الإرسال أو الحفظ كمسودة في الحساب.",
+    )
+    add_figure(doc, SMOKE / "07-wizard-cost.png", "4.7", "الخطوة السادسة: تقدير كلفة الإصلاح وحصر المواد والأجور", width_cm=15.5)
     add_heading_rtl(doc, "4.2.4  صفحة الخريطة", 3)
     add_para(
         doc,
-        "الشكل 4.4 يعرض الصفحة الافتراضية بعد الدخول: خريطة OpenStreetMap عبر Leaflet، مع مفتاح ألوان للمستويات "
-        "(منخفض / متوسط / مرتفع / حرج)، وتصفية بنفس أبعاد قائمة البلاغات. العلامة المجمّعة (مثلاً الرقم 5) تعني عدة "
-        "بلاغات متقاربة جغرافياً. الاستخدام: يفهم المواطن انتشار بلاغاته مكانياً وينتقل منها إلى التفاصيل.",
+        "تعرض صفحة الخريطة (الشكل 4.8) البلاغات المسموح للدور برؤيتها على خريطة OpenStreetMap، مع مفتاح ألوان "
+        "لمستويات الضرر وتجميع العلامات المتقاربة في دائرة تحمل عددها، وبنفس مرشحات قائمة البلاغات.",
     )
-    add_figure(
-        doc,
-        SMOKE / "04-citizen-map.png",
-        "4.4",
-        "صفحة الخريطة لدى المواطن مع تجميع العلامات ومفتاح مستويات الضرر",
-    )
-
-    # ---- Supervisor ----
+    add_figure(doc, SMOKE / "08-citizen-map.png", "4.8", "صفحة الخريطة مع تجميع العلامات ومفتاح مستويات الضرر", width_cm=15.5)
     add_heading_rtl(doc, "4.3  واجهات دور المشرف", 2, bookmark="bm_s4_3")
-
-    add_heading_rtl(doc, "4.3.1  المساعدات من منظور المشرف", 3)
+    add_heading_rtl(doc, "4.3.1  طابور المراجعة", 3)
     add_para(
         doc,
-        "في الشكل 4.5 يتّسع الشريط الجانبي ليشمل الإحصاء والمساعدات والمستخدمين والمنظمات. صفحة المساعدات تعرض توزيعات "
-        "المنظمات على البلاغات المعتمدة (مثال: إيواء/خيمة على RPT-2026-00001 بحالة تم التسليم ومستوى حرج). "
-        "الاستخدام: يراقب المشرف وصول المساعدة دون أن ينشئها بدلاً عن المنظمة في المسار الاعتيادي.",
+        "يتسع الشريط الجانبي للمشرف ليشمل الإحصاء والمساعدات والمواد والأسعار والمستخدمين والمنظمات. تعرض "
+        "قائمة البلاغات (الشكل 4.9) بلاغات كل المستخدمين بحالاتها، ويختار المشرف منها ما هو مُرسل أو قيد "
+        "المراجعة.",
     )
-    add_figure(
-        doc,
-        SMOKE / "05-supervisor-aid.png",
-        "4.5",
-        "صفحة المساعدات من حساب المشرف — متابعة التوزيعات على البلاغات المعتمدة",
-    )
-
-    add_heading_rtl(doc, "4.3.2  طابور مراجعة البلاغات", 3)
+    add_figure(doc, SMOKE / "09-supervisor-reports.png", "4.9", "طابور مراجعة البلاغات لدى المشرف", width_cm=15.5)
+    add_heading_rtl(doc, "4.3.2  شاشة المراجعة والقرار", 3)
     add_para(
         doc,
-        "الشكل 4.6 يظهر قائمة أوسع للمشرف («طابور المراجعة والبحث») مع بلاغات من مقدّمين مختلفين وحالات متعددة. "
-        "التصفية تتيح عزل ما هو قيد المراجعة أو المعتمد. الاستخدام: يختار المشرف بلاغاً مُرسَلاً أو قيد المراجعة لفتحه.",
+        "في قسم المراجعة (الشكل 4.10) يعدّل المشرف الوصف ومستوى الضرر ويضيف ملاحظة، ثم يتخذ أحد ثلاثة قرارات: "
+        "اعتماد، أو حفظ التعديل، أو رفض مع طلب الاستكمال. يُسجَّل كل قرار في ReviewLog، وبعد الاعتماد يظهر "
+        "البلاغ للمنظمات.",
     )
-    add_figure(
-        doc,
-        SMOKE / "06-supervisor-reports.png",
-        "4.6",
-        "طابور مراجعة البلاغات لدى المشرف مع التصفية والشارات الملونة",
-    )
-
-    add_heading_rtl(doc, "4.3.3  شاشة المراجعة والقرار", 3)
+    add_figure(doc, SMOKE / "10-supervisor-review.png", "4.10", "شاشة المراجعة: اعتماد أو رفض أو حفظ التعديل", width_cm=15.5)
+    add_heading_rtl(doc, "4.3.3  تقديرات الإصلاح والاعتماد المالي", 3)
     add_para(
         doc,
-        "الشكل 4.7 هو قلب صلاحية المشرف: بلاغ في حالة «قيد المراجعة» مع وصف وصور وإمكانية تشغيل التقييم إن لم يُنفَّذ. "
-        "قسم المراجعة يتيح تعديل الوصف ومستوى الضرر وإضافة ملاحظة، ثم ثلاثة قرارات: اعتماد، حفظ التعديل، أو رفض. "
-        "الاستخدام: يغلق المشرف دورة التوثيق بقرار بشري صريح يُسجَّل في ReviewLog، وبعد الاعتماد يظهر البلاغ للمنظمة.",
+        "تعرض لوحة التقديرات (الشكل 4.11) سجل إصدارات التقدير مع اسم من أعدّه ومن اعتمده، وتفاصيل العقار، "
+        "وملخص المساحات والكلفة لكل غرفة. يستطيع المشرف تعديل القياسات أو عملية الإصلاح أو التكاليف العامة مع "
+        "ذكر السبب، فيُنشأ إصدار جديد، ثم يعتمد آخر إصدار مكتمل مالياً بعد اعتماد البلاغ.",
     )
-    add_figure(
+    add_figure(doc, SMOKE / "11-supervisor-estimate.png", "4.11", "لوحة تقديرات الإصلاح لدى المشرف مع سجل الإصدارات وملخص الكلفة", width_cm=15.5)
+    add_heading_rtl(doc, "4.3.4  كتالوج المواد والأسعار", 3)
+    add_para(
         doc,
-        SMOKE / "07-supervisor-review.png",
-        "4.7",
-        "شاشة مراجعة المشرف — اعتماد أو رفض أو حفظ التعديل",
+        "في صفحة «إدارة مواد البناء والأسعار» (الشكل 4.12) ثلاثة أقسام: مواد البناء، وأجور أعمال الإصلاح، "
+        "وقواعد الإصلاح. لكل مادة رمز ثابت ووحدة وتصنيف وجودة وسعر وعملة ومنطقة وتاريخ سريان ومصدر للسعر. "
+        "أعلى الصفحة قائمة الإحالات المفتوحة للمراجعة الهندسية. كل حفظ إصدار جديد، ويبقى سجل الإصدارات "
+        "السابقة ظاهراً.",
     )
-
-    # ---- Organization ----
+    add_figure(doc, SMOKE / "12-supervisor-catalog.png", "4.12", "إدارة مواد البناء والأسعار والأجور وقواعد الإصلاح", width_cm=15.5)
     add_heading_rtl(doc, "4.4  واجهات دور المنظمة", 2, bookmark="bm_s4_4")
-
     add_heading_rtl(doc, "4.4.1  تسجيل توزيع المساعدة", 3)
     add_para(
         doc,
-        "الشكل 4.8 يخص منسق المنظمة: القائمة تقتصر على الخريطة والبلاغات المعتمدة والإحصاء والمساعدات. أعلى الصفحة "
-        "نموذج تسجيل توزيع (البحث برمز البلاغ، اختيار بلاغ معتمد، نوع المساعدة، موعد، ملاحظات). أسفلها بطاقة توزيع "
-        "مع أزرار الحالة: مخططة / قيد التنفيذ / تم التسليم / ملغاة. الاستخدام: لا تُنشأ مساعدة إلا على بلاغ معتمد، "
-        "وهذا يربط الإغاثة بقرار المشرف لا بمسودات المواطنين.",
+        "تقتصر قائمة المنظمة على الخريطة والبلاغات المعتمدة والإحصاء والمساعدات. أعلى صفحة المساعدات (الشكل "
+        "4.13) نموذج تسجيل توزيع: البحث برمز البلاغ، واختيار بلاغ معتمد، ونوع المساعدة، والموعد، والملاحظات. "
+        "وتحته بطاقات التوزيعات مع أزرار الحالة: مخطط، قيد التنفيذ، تم التسليم، ملغى. لا تُنشأ مساعدة إلا على "
+        "بلاغ معتمد.",
     )
-    add_figure(
-        doc,
-        SMOKE / "08-org-aid.png",
-        "4.8",
-        "تسجيل توزيع مساعدة من حساب المنظمة وتحديث حالة التسليم",
-    )
-
+    add_figure(doc, SMOKE / "13-org-aid.png", "4.13", "تسجيل توزيع مساعدة على بلاغ معتمد وتحديث حالته", width_cm=15.5)
     add_heading_rtl(doc, "4.4.2  لوحة الإحصاءات", 3)
     add_para(
         doc,
-        "الشكل 4.9 يعرض بطاقات إحصائية: حسب مستوى الضرر، حسب الحالة، المساعدات، حسب نوع العقار، ونشاط آخر 30 يوماً. "
-        "الاستخدام: يقرأ منسق المنظمة صورة سريعة للاحتياج المعتمد وما تم تسليمه دون الدخول في بلاغات غير معتمدة.",
+        "تعرض لوحة الإحصاءات (الشكل 4.14) بطاقات للبلاغات المعتمدة والمساعدات، ومنحنى نشاط آخر 30 يوماً، "
+        "ومخططات دائرية حسب الحالة ومستوى الضرر، وأشرطة حسب نوع المساعدة ونوع العقار.",
     )
-    add_figure(
-        doc,
-        SMOKE / "09-org-stats.png",
-        "4.9",
-        "لوحة الإحصاءات لدى منسق المنظمة — الضرر والحالة والمساعدات ونوع العقار",
-    )
-
+    add_figure(doc, SMOKE / "14-org-stats.png", "4.14", "لوحة الإحصاءات لدى منسق المنظمة", width_cm=15.5)
     add_heading_rtl(doc, "4.5  مسار الاستخدام المتكامل", 2, bookmark="bm_s4_5")
     add_para(
         doc,
-        "بجمع اللقطات يتضح المسار الذي صمّمناه: المواطن ينشئ ويتابع على القائمة والخريطة (4.1 و4.4)، يقيّم الصور "
-        "ويكمل المسودة ثم يرسل (4.2 و4.3)؛ المشرف يراجع من الطابور ويقرر (4.6 و4.7) ويراقب المساعدات (4.5)؛ المنظمة "
-        "تسجّل التوزيع وتحدّث حالته وتقرأ الإحصاء (4.8 و4.9). هذا التكامل هو جوهر القسم العملي للمشروع.",
+        "بجمع اللقطات يتضح المسار الكامل: المواطن ينشئ البلاغ بالمعالج فيمسح الغرف ويقيس الأضرار ويرى كلفة "
+        "الإصلاح (4.3 إلى 4.7) ثم يتابعه على القائمة والخريطة (4.1 و4.8)؛ والمشرف يراجع من الطابور ويقرر (4.9 "
+        "و4.10)، ويعدّل التقدير ويعتمده مالياً (4.11)، ويدير الأسعار والقواعد (4.12)؛ والمنظمة تسجّل التوزيع "
+        "وتتابع حالته وتقرأ الإحصاء (4.13 و4.14).",
     )
-
+    add_heading_rtl(doc, "4.6  اختبار سيناريوهات إنشاء البلاغ", 2, bookmark="bm_s4_6")
     add_para(
         doc,
-        "خلاصة الفصل: وثّقنا الواجهات الفعلية بأرقام أشكال وشرح وظيفة كل صفحة وربطها بالدور والمسار، مع إبراز "
-        "التقييم الآلي في الشكل 4.2 وقرار المشرف في الشكل 4.7 بوصفهما نقطتي الارتكاز التقني والإداري.",
+        "اختبرنا إنشاء البلاغ في المتصفح خطوة بخطوة على قاعدة بيانات محلية، ثم فتحنا كل بلاغ محفوظ وتحققنا من "
+        "ظهور كل ما أُدخل. يلخص الجدول 4.2 السيناريوهات ونتائجها.",
+    )
+    add_table(
+        doc,
+        ["السيناريو", "النتيجة المتوقعة", "النتيجة"],
+        [
+            ["الضغط على «التالي» والنموذج فارغ", "رسالة «حدد موقع العقار»", "نجح"],
+            ["موقع دون عنوان، ووصف أقصر من 10 أحرف", "رسالة واضحة لكل حالة", "أُصلح: كانت الرسالة خارج الشاشة"],
+            ["«استخدام موقعي» دون صلاحية الموقع", "رسالة تطلب تحديد النقطة على الخريطة", "نجح"],
+            ["غرفة 5 × 4 × 3 م بباب ونافذتين", "محيط 18 م، جدران 54 م²، صافي 48.75 م²، حجم 60 م³", "نجح؛ أُصلح ترتيب حقول الفتحات"],
+            ["رفع صورتين وتقييمهما", "مستوى مقترح ونسبة ثقة وصنف العيب", "نجح"],
+            ["تأكيد ضرر مكتشف آلياً", "تعبئة النوع والشدة والعنصر والصورة", "نجح"],
+            ["ضرر يدوي على جدار غير الذي كُتبت له القاعدة", "مطابقة قاعدة الإصلاح", "أُصلح: كانت القاعدة مقيدة بجدار واحد"],
+            ["حساب الكلفة بالعملة الافتراضية", "إجمالي محسوب", "أُصلح: اختيار العملة المسعّرة تلقائياً للمواطن والمشرف"],
+            ["إرسال بلاغ كامل ثم فتحه", "ظهور كل الحقول والغرف والأضرار والصور والحصر", "نجح؛ أُصلح عرض المُعدّ كمعرّف"],
+            ["الإرسال دون صور", "منع الإرسال برسالة واضحة", "نجح"],
+            ["مسودة في الحساب ثم إضافة صورة وإرسالها من صفحة البلاغ", "حالة «مُرسل»", "نجح"],
+            ["حفظ على الجهاز ثم إعادة التحميل", "استعادة البيانات والصور", "نجح؛ أُصلح ظهور شريط المسودة أثناء التعبئة"],
+        ],
+        "سيناريوهات اختبار إنشاء البلاغ ونتائجها",
+        "4.2",
+    )
+    add_para(
+        doc,
+        "اكتشف الاختبار عشر مشكلات وأصلحناها جميعاً ثم أعدنا اختبارها. أهمها أن الكلفة لم تكن تُحسب أبداً "
+        "بالإعدادات الافتراضية لأن البلاغ يبدأ بالليرة السورية والأسعار التجريبية بالدولار، وأن هذه المشكلة "
+        "بقيت لحساب المواطن تحديداً لأنه لا يرى قائمة الأسعار؛ فأضفنا نقطة نهاية تعيد العملات المسعّرة فقط. "
+        "ومنها أن قواعد الإصلاح كانت مربوطة بجدار واحد، فأصبحت تنطبق على كل الجدران مع اختبارين آليين جديدين، "
+        "وأن رسائل الخطأ كانت تظهر خارج مجال الرؤية.",
+    )
+    add_para(
+        doc,
+        "خلاصة الفصل: وثّقنا الواجهات الفعلية بأربع عشرة لقطة مرقّمة تغطي الأدوار الثلاثة ومعالج البلاغ "
+        "بخطواته، وشرحنا وظيفة كل صفحة وموقعها في المسار، ثم عرضنا اختبار السيناريوهات والمشكلات التي كشفها "
+        "وكيف عالجناها.",
         bold=True,
     )
 
@@ -1404,6 +1792,8 @@ def build():
             "تطبيق جوال أو PWA للإبلاغ الميداني.",
             "مضلعات أحياء واستعلامات مكانية أغنى.",
             "إشعارات فورية عند تغيّر حالة البلاغ.",
+            "ربط الكتالوج بنشرات أسعار مواد دورية بدل الإدخال اليدوي، مع تحويل عملات موثّق المصدر.",
+            "قياس الأبعاد من الصور بمرجع معروف الطول لتسريع مسح الغرف.",
         ],
     )
     add_heading_rtl(doc, "5.1.2  التحسينات الوظيفية", 3)
@@ -1413,7 +1803,9 @@ def build():
             "جدول دقة النموذج لكل صنف على مجموعة اختبار ثابتة.",
             "مراجعة جدول الشدة مع مهندس إنشائي قبل نشر ميداني واسع.",
             "تحليلات زمنية وجغرافية أغنى.",
-            "تصدير PDF للبلاغ المعتمد وسجل المراجعة.",
+            "تصدير PDF للبلاغ المعتمد وحصر الكميات وسجل المراجعة.",
+            "دور مهندس إنشائي يغلق الإحالات الهندسية باعتماد موقّع.",
+            "قوالب غرف جاهزة (شقة نموذجية، بيت عربي) لتسريع الإدخال.",
         ],
     )
 
@@ -1427,6 +1819,9 @@ def build():
             "تجميع كشف متعدد الصور دون تضخيم الشدة بكشوف ضعيفة.",
             "ضبط CORS بين Vite وNestJS.",
             "توحيد العقود عبر packages/shared.",
+            "دقة الحساب المالي: تجنّب أخطاء الفاصلة العائمة وتقريب كل بند قبل الجمع ليطابق الإجمالي ما يراه المستخدم.",
+            "تصميم كتالوج بإصدارات لا تُعدَّل يبقى معه كل تقدير قديم قابلاً للتفسير بأسعاره.",
+            "اكتشاف أخطاء لا تظهر إلا بحساب دور معيّن، كاختيار العملة الذي نجح للمشرف وفشل للمواطن.",
         ],
     )
     add_heading_rtl(doc, "5.2.2  تحديات منهجية", 3)
@@ -1436,7 +1831,8 @@ def build():
             "تحديد النطاق: فرز وتوثيق لا تقرير إنشائي موقّع.",
             "التوازن بين الدراسة والعمل المشترك.",
             "مقاومة توسّع النطاق حول مسار بلاغ → مراجعة → مساعدة.",
-            "مزامنة توثيق الأطروحة واللقطات مع تطوّر الواجهة.",
+            "مزامنة توثيق الأطروحة واللقطات مع تطوّر الواجهة؛ لذلك أتمتنا التقاط اللقطات ورسم المخططات.",
+            "رسم حدود واضحة لما يسعّره النظام وما يحيله لمهندس، حتى لا يُفهم التقدير على أنه تقرير إنشائي.",
         ],
     )
 
@@ -1473,13 +1869,20 @@ def build():
         "22. Cracks In Concrete Structures (CICS) dataset",
         "23. Building Surface Defect Detection dataset (local Building Surface / Hugging Face lineage)",
         "24. Mayya et al., PECCD — https://doi.org/10.17632/w7549ryvx2.1",
+        "25. OMG Unified Modeling Language (UML) 2.5.1 Specification — https://www.omg.org/spec/UML",
+        "26. PostGIS Documentation — https://postgis.net/documentation",
+        "27. Playwright Documentation — https://playwright.dev",
+        "28. Decimal.js (arbitrary-precision decimal type used by Prisma) — https://mikemcl.github.io/decimal.js",
+        "29. MDN Web Docs: IndexedDB API — https://developer.mozilla.org/docs/Web/API/IndexedDB_API",
+        "30. Mermaid Entity Relationship Diagrams — https://mermaid.js.org/syntax/entityRelationshipDiagram.html",
     ]
     for r in refs:
-        add_para(doc, r, size=13, space_after=6, justify=False)
+        add_para(doc, r, size=12, space_after=6, justify=False, english=True)
 
     # ===================== ENGLISH ABSTRACT (LAST PAGE) =====================
     page_break(doc)
     p = doc.add_paragraph()
+    set_ltr_para(p)
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = p.add_run("Abstract")
     style_run(run, size=18, bold=True, english=True)
@@ -1498,26 +1901,47 @@ def build():
     )
     add_para(
         doc,
+        "We then extended the report from a damage level to an actionable repair estimate. The reporter surveys "
+        "each room with its dimensions, doors and windows, then measures and confirms every damage. The server "
+        "matches each damage to a versioned repair rule from a catalog of materials and labor rates and prices a "
+        "bill of quantities with exact decimal arithmetic, rounding every line half-up to two places. Anything "
+        "that may affect structural safety is referred for engineering review instead of being priced. A "
+        "supervisor approves the estimate financially, and the platform measures how much of the approved cost "
+        "the delivered aid covers.",
+        size=13,
+        english=True,
+    )
+    add_para(
+        doc,
         "We built the system as a monorepo: a React client with Vite, Tailwind CSS, and Leaflet; a NestJS API; a shared "
         "package for contracts and detection aggregation; and PostgreSQL accessed through Prisma. Six fixed PECCD defect "
         "classes drive the vision pipeline. We improved the detector in stages: a PECCD-only YOLOv8n baseline "
         "(mAP@0.5 ≈ 61.8%), dataset enrichment from multiple public sources via class remapping without changing "
         "platform damage levels (expanded to 16,161 images; YOLOv8n mAP@0.5 ≈ 67.3%), and a final YOLOv8s model "
         "(mAP@0.5 ≈ 77.4%, Precision ≈ 77.4%, Recall ≈ 72.0%). Chapter 3 documents the training stages, datasets, "
-        "metrics, and result figures; Chapter 4 documents the UI with nine screenshots for citizen, supervisor, and "
-        "organization workflows.",
+        "metrics, and result figures, together with the use case diagram, the entity relationship diagram and the "
+        "estimation model; Chapter 4 documents the redesigned UI with fourteen screenshots and the end-to-end test "
+        "scenarios of report creation.",
         size=13,
         english=True,
     )
     add_para(
         doc,
         "Keywords: damage documentation, YOLOv8, ONNX Runtime, PECCD, dataset enrichment, GIS, aid distribution, "
+        "repair cost estimation, bill of quantities, "
         "role-based access control, React, NestJS.",
         size=13,
         bold=True,
         english=True,
     )
 
+    return doc
+
+
+def main():
+    build()  # first pass collects headings, figures and tables
+    PREV.update(headings=list(HEADINGS), figures=list(FIGURES), tables=list(TABLES))
+    doc = build()
     doc.save(OUT)
     print("saved", OUT)
     print("figures registered", len(FIGURES), "tables registered", len(TABLES))
@@ -1525,4 +1949,4 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    main()
